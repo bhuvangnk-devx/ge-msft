@@ -60,6 +60,21 @@ describe('fake PowerPoint: shape writes through the real bridge', () => {
     expect(deck.snapshot().slides[0]?.shapeTexts[0]).toBe('FY26 Plan');
   });
 
+  it('set-shape-text with numbered lines lands and hides the layout bullet', async () => {
+    const deck = install();
+    const result = await new PowerPointBridge().actuate(
+      request('set-shape-text', {
+        target: { slideId: 'slide-1', shapeId: 'slide-1-shape-1' },
+        text: '1. Ringkasan Eksekutif\n2. Analisa Kebutuhan\n3. Roadmap',
+      }),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(deck.snapshot().slides[0]?.shapeTexts[1]).toBe(
+      '1. Ringkasan Eksekutif\r2. Analisa Kebutuhan\r3. Roadmap',
+    );
+    expect(deck.seed.slides[0]?.shapes[1]?.bulletVisible).toBe(false);
+  });
+
   it('set-shape-text on a missing shape id degrades with the valid choices', async () => {
     install();
     const result = await new PowerPointBridge().actuate(

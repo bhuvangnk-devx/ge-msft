@@ -75,6 +75,8 @@ export interface ShapeSeed {
   geometricShapeType?: string;
   /** `addLine` connector type (e.g. 'Straight') for a 'Line'. */
   connectorType?: string;
+  /** `textFrame.textRange.paragraphFormat.bulletFormat.visible` (PowerPointApi 1.4), once set. */
+  bulletVisible?: boolean;
   left?: number;
   top?: number;
   width?: number;
@@ -191,8 +193,20 @@ class FakeShapeFont {
 
 class FakeTextRange {
   readonly font: FakeShapeFont;
+  /** PowerPointApi 1.4: whether the paragraphs show the layout's bullet. */
+  readonly paragraphFormat: { bulletFormat: { visible: boolean | undefined } };
   constructor(private readonly shape: ShapeSeed) {
     this.font = new FakeShapeFont(shape);
+    this.paragraphFormat = {
+      bulletFormat: {
+        get visible(): boolean | undefined {
+          return shape.bulletVisible;
+        },
+        set visible(value: boolean | undefined) {
+          shape.bulletVisible = value;
+        },
+      },
+    };
   }
   get text(): string {
     return this.shape.text;
