@@ -34,9 +34,10 @@ import {
 } from './capture.js';
 import { planInsertSlide } from './actuate-plan.js';
 import { documentChanged, selectionChanged } from './events.js';
+import { readPowerPointPage } from './document-reader.js';
 
 /**
- * Upper bound on slides materialized by a single read port (`captureDocState`/`searchDocument`/
+ * Upper bound on slides materialized by a single read port (`searchDocument`/
  * `readRange`). A deck can be large; reading every shape's text across the Office.js bridge is
  * O(slides × shapes) syncs, so we cap the scan to keep a per-turn read bounded (ADR-0006 — every
  * read is bounded). A deck over this is read as its first {@link MAX_READ_SLIDES} slides.
@@ -88,6 +89,7 @@ export class PowerPointBridge implements DocBridge {
   static readonly handledActuations = PowerPointBridge.dispatcher.handledActuations;
 
   readonly surface = 'powerpoint' as const;
+  readonly readDocumentPage = readPowerPointPage;
 
   getCapabilities(): CapabilityManifest {
     return POWERPOINT_CAPABILITIES;
@@ -159,12 +161,9 @@ export class PowerPointBridge implements DocBridge {
   private docStateVersion = 0;
 
   /**
-   * ADR-0003 Layer B element 1 / ADR-0006 `outline` read: an ambient structural snapshot of the
-   * deck — a slide inventory (per-slide title + body) read from the native object model and mapped
-   * through the same `native.slide()` blocks grounding context uses. Bounded to
-   * {@link MAX_READ_SLIDES} slides; the snapshot's `inventory` lists each slide. Reading the deck
-   * needs `TextRange.text` (PowerPointApi 1.4) — on an older host we yield `undefined` (the runtime
-   * just streams without the ambient part). Empty deck → `undefined`. Version increments per capture.
+   * Compact slide inventory without loading shape text. Content lives behind paged document
+   * reads or an addressed read. Inventory truncation is explicit; it does not limit traversal.
+   * Version increments per capture and is not a source revision.
    */
   documentKey(): string | undefined {
     try {

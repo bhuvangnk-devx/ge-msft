@@ -12,10 +12,12 @@ load_when: The active surface is PowerPoint or a handoff targets a PowerPoint de
 Load this when the active surface is PowerPoint. Cross-surface table:
 [capability-map.md](capability-map.md).
 
-**Reading:** `read`/`outline` give the slides and their shapes. Write by slide index or by an existing
-shape ref. Use `read slide:<n>` (it lists each shape's id and type and marks the title),
-`list shape`, `properties <ref>`, `open <ref>`, and `inspect <ref>` to target one shape; do not
-guess a shape id from slide text.
+**Reading:** `outline` gives metadata; `read document` pages supported shape text across the deck.
+Follow returned `next` commands to EOF, retaining exclusions for unsupported content. Read other
+slides for context while preserving the selected slides/shapes as the edit target. Captured unit
+IDs are revision-scoped evidence, not native shape refs; see
+[document evidence workspace](document-workspace.md). Write by slide index or an existing shape ref. Use `read slide:<n>` (it lists each shape's id and type and marks the title), `list shape`, `properties <ref>`, `open <ref>`, and `inspect <ref>` to target one
+shape; do not parse a shape id out of slide text.
 
 **Slide references (`slide=`):** a slide-targeted write (`/add-shape`, `/add-table-slide`) takes the
 slide id from `outline` (e.g. `slide=256#0`), a 1-based slide number (`slide=3`), or `slide=last` for
@@ -35,7 +37,7 @@ To put a title and bullets on a new slide, use `slide "Title" "bullet" …` alon
 layout's title/body placeholders, or adds text boxes when the layout has none.
 To fill an **existing** slide whose title/body placeholders are empty (a blank "Title and Content"
 slide, "Click to add title / text"), write into those placeholders — `shape pp:shape:<n>:title
-"Daftar Isi"` and `shape pp:shape:<n>:<bodyId> "1. Latar belakang\n2. Roadmap"` (one item per
+"Contents"` and `shape pp:shape:<n>:<bodyId> "1. Background\n2. Roadmap"` (one item per
 line; each line becomes its own paragraph). Never add a text box over empty placeholders: it sits
 on top of them, and the bridge refuses it.
 

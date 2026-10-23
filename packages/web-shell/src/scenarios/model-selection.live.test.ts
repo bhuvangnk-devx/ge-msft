@@ -18,6 +18,8 @@ const prompts: Record<GeminiSkillRoute, string> = {
     'Plan a read-only summary of the selected text. Reply with one closed ```plan block: intent summarize, surface word, scope selection, one step summarize the revenue, confidence high.',
   command:
     'Reply with one closed ```cmd block containing only echo "42" and done. Do not write to the document.',
+  document:
+    'The selected text states that revenue is 42 million. Summarize it in one sentence with the number.',
 };
 
 describe.skipIf(!live)('live model selection', () => {

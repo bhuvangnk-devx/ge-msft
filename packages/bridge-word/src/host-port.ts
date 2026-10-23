@@ -202,6 +202,8 @@ export interface WordHost {
 
   /** Non-empty body paragraphs with their built-in style (for heading-level derivation). */
   readParagraphs(): Promise<WordParagraph[]>;
+  /** Host-side pagination; blanks retain their ordinal so cursors cannot skip content. */
+  readParagraphPage?(offset: number, count: number): Promise<WordParagraph[]>;
 
   /**
    * Lazily read the body for `query` (ADR-0003 `search_document`): re-resolve the matches at
@@ -453,6 +455,16 @@ export class OfficeWordHost implements WordHost {
       return paras.items
         .map((p, i) => ({ text: texts[i] ?? p.text, styleBuiltIn: String(p.styleBuiltIn) }))
         .filter((p) => p.text.trim().length > 0);
+    });
+  }
+
+  async readParagraphPage(offset: number, count: number): Promise<WordParagraph[]> {
+    return Word.run(async (ctx) => {
+      const paragraphs = ctx.document.body.paragraphs;
+      paragraphs.load({ select: 'text,styleBuiltIn', skip: offset, top: count });
+      await ctx.sync();
+      if (paragraphs.items.length > count) throw new Error('Word did not honor paged reads.');
+      return paragraphs.items.map((p) => ({ text: p.text, styleBuiltIn: String(p.styleBuiltIn) }));
     });
   }
 

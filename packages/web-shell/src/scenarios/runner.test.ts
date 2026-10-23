@@ -212,6 +212,18 @@ describe('slide insertion outcomes', () => {
       },
     };
     const before = structuredClone(input.seed);
+    // Placeholder config so a clean checkout (no packages/web-shell/.env) runs this offline test.
+    const guid = '00000000-0000-0000-0000-000000000000';
+    for (const [key, value] of Object.entries({
+      VITE_GCP_PROJECT: 'test-project',
+      VITE_GCP_LOCATION: 'global',
+      VITE_GE_ENGINE: 'test-engine',
+      VITE_WIF_POOL_ID: 'test-pool',
+      VITE_WIF_PROVIDER_ID: 'test-provider',
+      VITE_ENTRA_TENANT_ID: guid,
+      VITE_ENTRA_CLIENT_ID: guid,
+    }))
+      vi.stubEnv(key, process.env[key] || value);
     const network = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('unexpected network'));
@@ -223,6 +235,7 @@ describe('slide insertion outcomes', () => {
       expect(actual.transcript).toEqual([]);
     } finally {
       network.mockRestore();
+      vi.unstubAllEnvs();
     }
   }, 12000);
 });

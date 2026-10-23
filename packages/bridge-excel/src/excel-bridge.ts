@@ -52,6 +52,7 @@ import {
   type ChartArea,
 } from './actuate-plan.js';
 import { provenanceRecord } from './provenance-record.js';
+import { readExcelPage } from './document-reader.js';
 
 /** Outside and inside edges, so `border=` draws a full grid over the range. */
 const BORDER_EDGES = [
@@ -88,6 +89,7 @@ export class ExcelBridge implements DocBridge {
   static readonly handledActuations = ExcelBridge.dispatcher.handledActuations;
 
   readonly surface = 'excel' as const;
+  readonly readDocumentPage = readExcelPage;
   readonly recoveryStorage = excelRecoveryStorage;
 
   async captureCells(selector: string): Promise<CellSnapshot> {
@@ -119,7 +121,7 @@ export class ExcelBridge implements DocBridge {
       // valuesOnly: true — exclude cells that only ever had formatting applied (a common cause of
       // spurious blank rows/columns bloating the used range beyond the real data).
       const used = sheet.getUsedRange(true);
-      used.load('address,values');
+      used.load('address,rowCount,columnCount');
       const tables = ctx.workbook.tables;
       if (isSet('ExcelApi', '1.1')) tables.load('items/name');
       const names = ctx.workbook.names;
@@ -187,7 +189,7 @@ export class ExcelBridge implements DocBridge {
         kind: 'sheet',
         surface: 'excel',
         title: used.address,
-        preview: previewOf(used.values as string[][]),
+        preview: `${used.rowCount} × ${used.columnCount} cells`,
       });
       return refs;
     });
@@ -264,12 +266,9 @@ export class ExcelBridge implements DocBridge {
   }
 
   /**
-   * ADR-0003 Layer B element 1: an ambient structural snapshot of the workbook. Reads the active
-   * sheet's used range (a table block via the shared `usedRangeToBlocks`), the current selection,
-   * and the workbook's named ranges — each Office API gated on its requirement set so an older host
-   * yields a partial-but-valid snapshot (we set only what we can read). Pure mapping lives in
-   * `capture.ts`; this is thin host wiring (no port seam on Excel, like the rest of the bridge).
-   * Version increments per capture.
+   * Bounded ambient workbook metadata. Load used-range dimensions, not cell values, plus the
+   * current selection address and named ranges. Content is pulled separately on demand.
+   * Version increments per capture; it is not a document revision or freshness proof.
    */
   documentKey(): string | undefined {
     try {
@@ -306,6 +305,7 @@ export class ExcelBridge implements DocBridge {
       used.load('address,values,isNullObject');
 
       const names = ctx.workbook.names;
+      const wantNames = isSet('ExcelApi', '1.7');
       if (wantNames) names.load('items/name,items/type,items/formula');
       const allSheets = ctx.workbook.worksheets;
       allSheets.load('items/name,items/visibility');
@@ -337,10 +337,10 @@ export class ExcelBridge implements DocBridge {
       const usedValues = usedEmpty ? [] : (used.values as string[][]);
       const namedRanges: DocStateNamedRange[] = wantNames
         ? names.items
-            .filter((n) => n.type === 'Range' && typeof n.formula === 'string')
+            .filter((n) => n.type === 'Range')
+            .slice(0, 60)
             .map((n) => ({ name: n.name, range: stripLeadingEquals(String(n.formula)) }))
         : [];
-
       return {
         title: sheet.name,
         usedAddress,

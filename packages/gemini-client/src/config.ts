@@ -62,7 +62,7 @@ export interface GeminiSkillMention {
   uri: string;
 }
 
-export type GeminiSkillRoute = 'default' | 'planner' | 'command';
+export type GeminiSkillRoute = 'default' | 'planner' | 'command' | 'document';
 
 /** A brand writing rule: on every turn, or only on the named routes (e.g. `command` turns). */
 export type AssistantRule =

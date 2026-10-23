@@ -507,7 +507,7 @@ def parse_line(line: str):
         # A wrapping pair of double quotes is not part of an Excel address (TS: command-grammar.ts).
         if len(rest) >= 2 and rest.startswith('"') and rest.endswith('"'):
             rest = rest[1:-1].strip()
-        return {"verb": "read", "selector": rest}  # empty ⇒ whole doc
+        return {"verb": "read", "selector": rest}  # empty ⇒ first bounded document page; follow next to EOF
     if verb == "search":
         if not rest:
             return {"error": "search needs text — usage: search <text>"}
@@ -597,7 +597,7 @@ def parse_line(line: str):
     if verb == "cat":
         split = _split_first_arg(rest)
         if not split:
-            return {"error": "cat needs a workspace artifact ref — usage: cat <name|ws:id> [head=N]"}
+            return {"error": "cat needs an artifact ref or absolute path — usage: cat <name|ws:id|/absolute/path> [head=N]"}
         ref, tail = split[0], split[1].strip()
         out = {"verb": "cat", "ref": ref}
         if tail:
@@ -610,10 +610,10 @@ def parse_line(line: str):
     if verb == "grep":
         split = _split_first_arg(rest)
         if not split:
-            return {"error": 'grep needs an artifact ref and pattern — usage: grep <name|ws:id> "pattern" [context=N]'}
+            return {"error": 'grep needs an artifact ref or absolute path and pattern — usage: grep <name|ws:id|/absolute/path> "pattern" [context=N]'}
         ref, tail = split[0], split[1].strip()
         if not tail:
-            return {"error": 'grep needs an artifact ref and pattern — usage: grep <name|ws:id> "pattern" [context=N]'}
+            return {"error": 'grep needs an artifact ref or absolute path and pattern — usage: grep <name|ws:id|/absolute/path> "pattern" [context=N]'}
         context = None
         ctx = re.search(r"(?:^|\s)context=(\d+)\s*$", tail)
         if ctx:
