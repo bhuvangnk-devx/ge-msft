@@ -37,6 +37,7 @@ import {
 import { commentAdded, deriveOrigin, documentChanged, selectionChanged } from './events.js';
 import {
   chartAreas,
+  formatAreas,
   formatSourceComment,
   planAddComment,
   planConditional,
@@ -754,69 +755,92 @@ export class ExcelBridge implements DocBridge {
         },
       };
     }
+    const split = formatAreas(plan.address);
+    if ('error' in split)
+      return {
+        ok: false,
+        changeId: req.changeId,
+        kind: req.kind,
+        error: { code: split.code, message: `format-cells: ${split.error}` },
+      };
     const result = await Excel.run(async (ctx) => {
-      const { sheetName, rangeAddress } = parseAddress(plan.address as string);
+      const { sheetName, rangeAddress } =
+        'single' in split
+          ? parseAddress(plan.address as string)
+          : { sheetName: split.sheetName, rangeAddress: '' };
       const sheet =
         sheetName !== undefined
           ? ctx.workbook.worksheets.getItem(sheetName)
           : ctx.workbook.worksheets.getActiveWorksheet();
-      const range = sheet.getRange(rangeAddress);
-      const refused = await protectedSheetRefusal(ctx, sheet, range, req, false);
-      if (refused) return refused;
-      // Each facet maps to one `range.format.*` write, applied only when present in the plan. All
-      // four are ExcelApi 1.1 (typings: `RangeFont.bold` l.42865, `.italic` l.42879,
-      // `RangeFill.color` l.42619, `Range.numberFormat` l.38249, `Range.format` l.38092), so no
-      // per-facet requirement-set gate is needed beyond the host running Excel at all.
-      if (plan.bold !== undefined) range.format.font.bold = plan.bold;
-      if (plan.italic !== undefined) range.format.font.italic = plan.italic;
-      if (plan.fill !== undefined) range.format.fill.color = plan.fill;
-      if (plan.numberFormat !== undefined) {
-        // `numberFormat` is a per-cell grid that must match the range's shape: a 1×1 grid on a
-        // multi-cell range is rejected ("rows or columns … doesn't match"), so size it first.
-        range.load('rowCount,columnCount');
-        await ctx.sync();
-        const code = plan.numberFormat;
-        range.numberFormat = Array.from({ length: range.rowCount }, () =>
-          Array.from({ length: range.columnCount }, () => code),
-        );
+      const ranges =
+        'single' in split
+          ? [sheet.getRange(rangeAddress)]
+          : split.areas.map((a) => sheet.getRange(a));
+      for (const area of ranges) {
+        const refused = await protectedSheetRefusal(ctx, sheet, area, req, false);
+        if (refused) return refused;
       }
-      // Font color/size, alignment, wrap and borders are ExcelApi 1.1; autofitColumns is 1.2.
-      if (plan.fontColor !== undefined) range.format.font.color = plan.fontColor;
-      if (plan.fontSize !== undefined) range.format.font.size = plan.fontSize;
-      if (plan.horizontalAlignment !== undefined) {
-        range.format.horizontalAlignment = plan.horizontalAlignment;
-      }
-      if (plan.verticalAlignment !== undefined) {
-        range.format.verticalAlignment = plan.verticalAlignment;
-      }
-      if (plan.wrapText !== undefined) range.format.wrapText = plan.wrapText;
-      if (
-        plan.borderWeight !== undefined ||
-        plan.borderColor !== undefined ||
-        plan.outsideWeight !== undefined ||
-        plan.insideWeight !== undefined
-      ) {
-        for (const edge of BORDER_EDGES) {
-          // Outer and inner edges take their own weight when given (Excel draws them apart).
-          const own = edge.startsWith('Inside') ? plan.insideWeight : plan.outsideWeight;
-          const weight = own ?? plan.borderWeight;
-          // A colour alone draws every edge; with side weights it colours only those sides (L2).
-          const sided = plan.outsideWeight !== undefined || plan.insideWeight !== undefined;
-          if (weight === undefined && (plan.borderColor === undefined || sided)) continue;
-          const border = range.format.borders.getItem(edge);
-          if (weight === 'None') {
-            border.style = 'None';
-            continue;
-          }
-          border.style = 'Continuous';
-          if (weight !== undefined) border.weight = weight;
-          if (plan.borderColor !== undefined) border.color = plan.borderColor;
+      for (const range of ranges) {
+        // Each facet maps to one `range.format.*` write, applied only when present in the plan. All
+        // four are ExcelApi 1.1 (typings: `RangeFont.bold` l.42865, `.italic` l.42879,
+        // `RangeFill.color` l.42619, `Range.numberFormat` l.38249, `Range.format` l.38092), so no
+        // per-facet requirement-set gate is needed beyond the host running Excel at all.
+        if (plan.bold !== undefined) range.format.font.bold = plan.bold;
+        if (plan.italic !== undefined) range.format.font.italic = plan.italic;
+        if (plan.fill !== undefined) range.format.fill.color = plan.fill;
+        if (plan.numberFormat !== undefined) {
+          // `numberFormat` is a per-cell grid that must match the range's shape: a 1×1 grid on a
+          // multi-cell range is rejected ("rows or columns … doesn't match"), so size it first.
+          range.load('rowCount,columnCount');
+          await ctx.sync();
+          const code = plan.numberFormat;
+          range.numberFormat = Array.from({ length: range.rowCount }, () =>
+            Array.from({ length: range.columnCount }, () => code),
+          );
         }
+        // Font color/size, alignment, wrap and borders are ExcelApi 1.1; autofitColumns is 1.2.
+        if (plan.fontColor !== undefined) range.format.font.color = plan.fontColor;
+        if (plan.fontSize !== undefined) range.format.font.size = plan.fontSize;
+        if (plan.horizontalAlignment !== undefined) {
+          range.format.horizontalAlignment = plan.horizontalAlignment;
+        }
+        if (plan.verticalAlignment !== undefined) {
+          range.format.verticalAlignment = plan.verticalAlignment;
+        }
+        if (plan.wrapText !== undefined) range.format.wrapText = plan.wrapText;
+        if (
+          plan.borderWeight !== undefined ||
+          plan.borderColor !== undefined ||
+          plan.outsideWeight !== undefined ||
+          plan.insideWeight !== undefined
+        ) {
+          for (const edge of BORDER_EDGES) {
+            // Outer and inner edges take their own weight when given (Excel draws them apart).
+            const own = edge.startsWith('Inside') ? plan.insideWeight : plan.outsideWeight;
+            const weight = own ?? plan.borderWeight;
+            // A colour alone draws every edge; with side weights it colours only those sides (L2).
+            const sided = plan.outsideWeight !== undefined || plan.insideWeight !== undefined;
+            if (weight === undefined && (plan.borderColor === undefined || sided)) continue;
+            const border = range.format.borders.getItem(edge);
+            if (weight === 'None') {
+              border.style = 'None';
+              continue;
+            }
+            border.style = 'Continuous';
+            if (weight !== undefined) border.weight = weight;
+            if (plan.borderColor !== undefined) border.color = plan.borderColor;
+          }
+        }
+        if (plan.autofit) range.format.autofitColumns();
+        range.load('address');
       }
-      if (plan.autofit) range.format.autofitColumns();
-      range.load('address');
       await ctx.sync();
-      return { ok: true, changeId: req.changeId, kind: req.kind, location: range.address };
+      return {
+        ok: true,
+        changeId: req.changeId,
+        kind: req.kind,
+        location: ranges.map((r) => r.address).join(','),
+      };
     });
     if (result.ok) {
       const flags = provFlags(req, await this.persistProvenance(req));

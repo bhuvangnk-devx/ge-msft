@@ -310,6 +310,31 @@ export function chartAreas(
   return { ...(sheetName !== undefined ? { sheetName } : {}), areas };
 }
 
+/**
+ * Split a multi-area format target (`Sheet!B2:B5,D2:D5`) into its areas. `Worksheet.getRange`
+ * takes one rectangular block only, so a comma list made Excel throw after dispatch and the write
+ * ended "outcome uncertain". Later areas without a sheet use the first area's sheet; an area on
+ * another sheet is refused. One piece (an area or a defined name) is returned as `single`.
+ */
+export function formatAreas(
+  address: string,
+): { single: true } | { sheetName?: string; areas: string[] } | { error: string; code: string } {
+  const pieces = splitAreaList(address);
+  if (pieces.length <= 1) return { single: true };
+  const areas: string[] = [];
+  let sheetName: string | undefined;
+  for (const [i, piece] of pieces.entries()) {
+    const m = A1_AREA_RE.exec(piece);
+    if (!m) return { code: 'bad_range', error: `not an A1 range: ${piece}` };
+    const sheet = m[1] === undefined ? undefined : m[1].replace(/^'|'$/g, '').replace(/''/g, "'");
+    if (i === 0) sheetName = sheet;
+    else if (sheet !== undefined && sheet !== sheetName)
+      return { code: 'multi_sheet_range', error: 'format areas must all be on one worksheet' };
+    areas.push(`${m[2]}${m[3]}${m[4] === undefined ? '' : `:${m[4]}${m[5]}`}`);
+  }
+  return { ...(sheetName !== undefined ? { sheetName } : {}), areas };
+}
+
 /** One whole A1 area, optionally sheet-qualified; anchored so nothing is left over. */
 const A1_AREA_RE =
   /^(?:('(?:[^']|'')+'|[^!,\s']+)!)?\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/;

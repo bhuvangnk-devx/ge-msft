@@ -67,6 +67,31 @@ describe('fake-excel object writes driven by the real ExcelBridge', () => {
     expect(s.snapshot().sheets[0]!.values[1]![6]).toBe('99');
   });
 
+  it('formats every area of a multi-area range (getRange takes one block only)', async () => {
+    const s = install();
+    const res = await new ExcelBridge().actuate(
+      request('format-cells', {
+        target: { range: 'Sales!B2:B3,D2:D3' },
+        format: { bold: true, numberFormat: '#,##0' },
+      }),
+    );
+    expect(res).toMatchObject({ ok: true, location: 'Sales!B2:B3,Sales!D2:D3' });
+    for (const area of ['Sales!B2:B3', 'Sales!D2:D3'])
+      expect(s.snapshot().formats.get(area)).toMatchObject({ bold: true, numberFormat: '#,##0' });
+  });
+
+  it('refuses a multi-area format that spans sheets, before touching the host', async () => {
+    const s = install();
+    const res = await new ExcelBridge().actuate(
+      request('format-cells', {
+        target: { range: 'Sales!B2:B3,Other!D2:D3' },
+        format: { bold: true },
+      }),
+    );
+    expect(res).toMatchObject({ ok: false, error: { code: 'multi_sheet_range' } });
+    expect(s.snapshot().formats.size).toBe(0);
+  });
+
   it('sorts a sheet seeded with numbers (scenario seeds are JSON numbers, not strings)', async () => {
     sim = installFakeExcel(
       excelSeed({

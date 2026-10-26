@@ -646,6 +646,36 @@ describe('Excel full-stack integration', () => {
     expect(ui!.container.querySelector('.result-card')).not.toBeNull();
   });
 
+  it('formats a multi-area range in one approved block, not "outcome uncertain" (live 2026-10-26)', async () => {
+    sim = installFakeExcel();
+    ui = mountStack({
+      surface: 'excel',
+      client: scriptedClient([
+        '```cmd\nformat Sales!A1:D1 bold=true\nformat Sales!B2:B7,D2:D7 numberFormat="#,##0"\n```',
+        '```cmd\ndone\n```',
+      ]),
+    });
+    await ui!.flush();
+    let run!: Promise<void>;
+    await ui!.act(() => {
+      run = ui!.controller.runCommands('bold the header and format the numbers');
+    });
+    await ui!.waitFor((s) => s.pendingPlan !== undefined);
+    await ui!.act(() => ui!.controller.approvePlan());
+    await ui!.waitFor((s) => !s.busy);
+    await run;
+    await ui!.flush();
+
+    const results = ui!.controller
+      .getState()
+      .steps.filter((s) => s.kind === 'write-result')
+      .map((s) => s.text);
+    expect(results.join(' ')).not.toContain('uncertain');
+    expect(sim.snapshot().formats.get('Sales!B2:B7')?.numberFormat).toBe('#,##0');
+    expect(sim.snapshot().formats.get('Sales!D2:D7')?.numberFormat).toBe('#,##0');
+    expect(ui!.container.querySelector('.error-card')).toBeNull();
+  });
+
   it('chart by= builds the summary table from the cells read, then charts it — one approval (CIMB UAT #11)', async () => {
     sim = installFakeExcel();
     ui = mountStack({
