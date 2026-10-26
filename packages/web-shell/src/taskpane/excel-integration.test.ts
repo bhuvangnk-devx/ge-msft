@@ -646,6 +646,161 @@ describe('Excel full-stack integration', () => {
     expect(ui!.container.querySelector('.result-card')).not.toBeNull();
   });
 
+  it('sorts a per-row SUMIF summary that reads fixed ranges on another sheet (live 2026-10-26)', async () => {
+    sim = installFakeExcel(
+      excelSeed({
+        sheets: [
+          {
+            name: 'Branch Performance',
+            origin: 'A1',
+            values: [
+              ['Branch', 'Month', 'New'],
+              ['Jakarta', 'Jan', '10'],
+              ['Medan', 'Jan', '30'],
+              ['Jakarta', 'Feb', '12'],
+              ['Medan', 'Feb', '31'],
+            ],
+          },
+          { name: 'Ringkasan Cabang', origin: 'A1', values: [['']] },
+        ],
+        activeSheet: 'Ringkasan Cabang',
+      }),
+    );
+    const sumif = (row: number) =>
+      `=SUMIF('Branch Performance'!$A$2:$A$5,A${row},'Branch Performance'!$C$2:$C$5)`;
+    ui = mountStack({
+      surface: 'excel',
+      client: scriptedClient([
+        '```cmd\n' +
+          `grid 'Ringkasan Cabang'!A1:B3 = "Cabang\\tTotal\\nJakarta\\t${sumif(2)}\\nMedan\\t${sumif(3)}"\n` +
+          "/sort-range range='Ringkasan Cabang'!A1:B3 key=Total order=descending\n```",
+        '```cmd\ndone\n```',
+      ]),
+    });
+    await ui!.flush();
+    let run!: Promise<void>;
+    await ui!.act(() => {
+      run = ui!.controller.runCommands('summary per branch, sorted by total');
+    });
+    await ui!.waitFor((s) => s.pendingPlan !== undefined);
+    await ui!.act(() => ui!.controller.approvePlan());
+    await ui!.waitFor((s) => !s.busy);
+    await run;
+    await ui!.flush();
+
+    const results = ui!.controller
+      .getState()
+      .steps.filter((s) => s.kind === 'write-result')
+      .map((s) => s.text);
+    expect(results.join(' | ')).not.toMatch(/has_formulas|uncertain/);
+    expect(results.some((r) => r.startsWith('sort-range — applied'))).toBe(true);
+    expect(ui!.container.querySelector('.error-card')).toBeNull();
+  });
+
+  it('refuses to sort a summary whose other-sheet range holds formulas that could read this sheet', async () => {
+    sim = installFakeExcel(
+      excelSeed({
+        sheets: [
+          { name: 'Lookup', origin: 'A1', values: [['k'], ['=Summary!B2']] },
+          {
+            name: 'Summary',
+            origin: 'A1',
+            values: [
+              ['Name', 'Value'],
+              ['a', '2'],
+              ['b', '1'],
+            ],
+          },
+        ],
+        activeSheet: 'Summary',
+      }),
+    );
+    ui = mountStack({
+      surface: 'excel',
+      client: scriptedClient([
+        '```cmd\nset Summary!C2:C3 =Lookup!$A$2*B2\n/sort-range range=Summary!A1:C3 key=Value order=ascending\n```',
+        '```cmd\ndone "Sort refused."\n```',
+      ]),
+    });
+    await ui!.flush();
+    let run!: Promise<void>;
+    await ui!.act(() => {
+      run = ui!.controller.runCommands('add a column and sort');
+    });
+    await ui!.waitFor((s) => s.pendingPlan !== undefined);
+    await ui!.act(() => ui!.controller.approvePlan());
+    await ui!.waitFor((s) => !s.busy);
+    await run;
+    const results = ui!.controller
+      .getState()
+      .steps.filter((s) => s.kind === 'write-result')
+      .map((s) => s.text);
+    expect(results.some((r) => r.startsWith('sort-range — has_formulas'))).toBe(true);
+    expect(sim.snapshot().sheets[1]!.values.map((r) => r[0])).toEqual(['Name', 'a', 'b']);
+  });
+
+  it.each([
+    [
+      'cells a spilling formula fills (they read as plain values)',
+      { ExcelApi: 13 },
+      '=SUM(Lookup!$A$3:$A$5)+B2',
+      ['A3:A5'],
+    ],
+    [
+      'any other-sheet range on a host that cannot report spills (< ExcelApi 1.12)',
+      { ExcelApi: 11 },
+      '=Lookup!$A$3*B2',
+      [],
+    ],
+    [
+      'an other-sheet range too large to check',
+      { ExcelApi: 13 },
+      '=SUM(Lookup!$A$1:$Z$100000)+B2',
+      [],
+    ],
+  ])('refuses to sort over %s', async (_label, requirements, formula, spill) => {
+    sim = installFakeExcel(
+      excelSeed({
+        sheets: [
+          { name: 'Lookup', origin: 'A1', values: [['k'], ['1'], ['2'], ['3'], ['4']], spill },
+          {
+            name: 'Summary',
+            origin: 'A1',
+            values: [
+              ['Name', 'Value', 'Calc'],
+              ['a', '2', formula],
+              ['b', '1', formula.replace('B2', 'B3')],
+            ],
+          },
+        ],
+        activeSheet: 'Summary',
+      }),
+      requirements,
+    );
+    ui = mountStack({
+      surface: 'excel',
+      client: scriptedClient([
+        '```cmd\n/sort-range range=Summary!A1:C3 key=Value order=ascending\n```',
+        '```cmd\ndone "Sort refused."\n```',
+      ]),
+    });
+    await ui!.flush();
+    let run!: Promise<void>;
+    await ui!.act(() => {
+      run = ui!.controller.runCommands('sort by value');
+    });
+    await ui!.waitFor((s) => s.pendingPlan !== undefined || !s.busy);
+    if (ui!.controller.getState().pendingPlan) await ui!.act(() => ui!.controller.approvePlan());
+    await ui!.waitFor((s) => !s.busy);
+    await run;
+    expect(sim.snapshot().sheets[1]!.values.map((r) => r[0])).toEqual(['Name', 'a', 'b']);
+    const results = ui!.controller
+      .getState()
+      .steps.filter((s) => s.kind === 'write-result')
+      .map((s) => s.text);
+    expect(results.some((r) => r.startsWith('sort-range — has_formulas'))).toBe(true);
+  });
+
   it('formats a multi-area range in one approved block, not "outcome uncertain" (live 2026-10-26)', async () => {
     sim = installFakeExcel();
     ui = mountStack({

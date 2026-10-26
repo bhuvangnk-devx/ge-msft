@@ -47,6 +47,8 @@ import {
   sortKeyIndex,
   sortVerified,
   formulasStayInRow,
+  lockedSheetRefs,
+  areaCellCount,
   planInsertChart,
   planWriteCells,
   splitFormulaGrid,
@@ -780,6 +782,24 @@ export class ExcelBridge implements DocBridge {
         const refused = await protectedSheetRefusal(ctx, sheet, area, req, false);
         if (refused) return refused;
       }
+      // Size every area in one sync before writing, so one bad area cannot leave others half done.
+      if (plan.numberFormat !== undefined) {
+        for (const range of ranges) range.load('rowCount,columnCount');
+        await ctx.sync();
+        // The number format is a per-cell grid built here; a whole-sheet area would exhaust memory.
+        if (ranges.reduce((n, r) => n + r.rowCount * r.columnCount, 0) > MAX_FORMAT_GRID_CELLS)
+          return {
+            ok: false,
+            changeId: req.changeId,
+            kind: req.kind,
+            error: {
+              code: 'too_large',
+              message: `A number format covers at most ${MAX_FORMAT_GRID_CELLS.toLocaleString('en-US')} cells. Format a smaller range.`,
+            },
+          };
+      }
+      // Office batches are not transactional: a host error in the final sync can leave earlier
+      // areas formatted. Formatting is harmless to leave half done; the bounds above make it rare.
       for (const range of ranges) {
         // Each facet maps to one `range.format.*` write, applied only when present in the plan. All
         // four are ExcelApi 1.1 (typings: `RangeFont.bold` l.42865, `.italic` l.42879,
@@ -790,9 +810,7 @@ export class ExcelBridge implements DocBridge {
         if (plan.fill !== undefined) range.format.fill.color = plan.fill;
         if (plan.numberFormat !== undefined) {
           // `numberFormat` is a per-cell grid that must match the range's shape: a 1×1 grid on a
-          // multi-cell range is rejected ("rows or columns … doesn't match"), so size it first.
-          range.load('rowCount,columnCount');
-          await ctx.sync();
+          // multi-cell range is rejected ("rows or columns … doesn't match"); sized above.
           const code = plan.numberFormat;
           range.numberFormat = Array.from({ length: range.rowCount }, () =>
             Array.from({ length: range.columnCount }, () => code),
@@ -922,16 +940,61 @@ export class ExcelBridge implements DocBridge {
       const firstRow = Number(
         /(\d+)/.exec(before.locator.slice(before.locator.lastIndexOf('!') + 1))?.[1],
       );
+      const hasFormulas = before.formulas?.some((row) =>
+        row.some((f) => String(f ?? '').startsWith('=')),
+      );
+      // The live sheet name, so a fixed range on ANOTHER sheet can be told apart from this one.
+      if (hasFormulas) sheet.load('name');
+      if (hasFormulas) await ctx.sync();
       if (
-        before.formulas?.some((row) => row.some((f) => String(f ?? '').startsWith('='))) &&
+        hasFormulas &&
         !(
-          firstRow > 0 && formulasStayInRow(before.formulas, firstRow, firstColumn, plan.hasHeaders)
+          firstRow > 0 &&
+          formulasStayInRow(before.formulas!, firstRow, firstColumn, plan.hasHeaders, sheet.name)
         )
       )
         return fail(
           'has_formulas',
           'This range has formulas that use other rows, and sorting would change their results. Sort a range of values, or sort it in Excel.',
         );
+      // A fixed range on another sheet is safe only while it holds constants: a formula there could
+      // read this sheet and change after the sort (security review M2).
+      const refs = hasFormulas ? lockedSheetRefs(before.formulas!, plan.hasHeaders) : [];
+      if (refs.length > 0) {
+        // Bounded before any load: a locked whole-sheet range would otherwise read billions of cells.
+        if (
+          refs.length > 20 ||
+          refs.reduce((n, ref) => n + areaCellCount(ref.area), 0) > MAX_SORT_REF_CELLS
+        )
+          return fail(
+            'has_formulas',
+            'These formulas read too many other cells to check. Sort it in Excel.',
+          );
+        // Spill output reads back as plain values; without `hasSpill` (ExcelApi 1.12) it cannot be
+        // told apart, so the sort is refused (security review, spill follow-up).
+        if (!isSet('ExcelApi', '1.12'))
+          return fail(
+            'has_formulas',
+            'These formulas read cells on another sheet that this Excel cannot check. Sort it in Excel.',
+          );
+        const read = refs.map(({ sheet: name, area }) => {
+          const r = ctx.workbook.worksheets.getItem(name).getRange(area);
+          r.load('formulas,hasSpill');
+          return r;
+        });
+        await ctx.sync();
+        if (
+          read.some(
+            (r) =>
+              r.hasSpill !== false ||
+              r.formulas.some((row) => row.some((f) => String(f ?? '').startsWith('='))),
+          )
+        )
+          return fail(
+            'has_formulas',
+            'These formulas read cells on another sheet that are themselves formulas, so sorting could change their results. Sort it in Excel.',
+          );
+      }
       // A range narrower than its table would split rows from their other columns (review M3).
       if (isSet('ExcelApi', '1.7')) {
         const region = range.getSurroundingRegion();
@@ -1670,6 +1733,11 @@ async function protectedSheetRefusal(
     error: { code: 'host_refused', reason: 'protected', message: 'The sheet is protected.' },
   };
 }
+
+/** Other-sheet cells a formula sort may read to prove they are constants. */
+const MAX_SORT_REF_CELLS = 100_000;
+/** Cells one number-format write may cover (the per-cell grid is built in the pane). */
+const MAX_FORMAT_GRID_CELLS = 1_000_000;
 
 export function parseAddress(address: string): { sheetName?: string; rangeAddress: string } {
   const bang = address.lastIndexOf('!');

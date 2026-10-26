@@ -80,6 +80,30 @@ describe('fake-excel object writes driven by the real ExcelBridge', () => {
       expect(s.snapshot().formats.get(area)).toMatchObject({ bold: true, numberFormat: '#,##0' });
   });
 
+  it('refuses a multi-area format with an area outside the grid, before writing any area', async () => {
+    const s = install();
+    const res = await new ExcelBridge().actuate(
+      request('format-cells', {
+        target: { range: 'Sales!B2:B3,XFE1' },
+        format: { numberFormat: '#,##0' },
+      }),
+    );
+    expect(res).toMatchObject({ ok: false, error: { code: 'bad_range' } });
+    expect(s.snapshot().formats.size).toBe(0);
+  });
+
+  it('refuses a format area too large to size, before writing anything', async () => {
+    const s = install();
+    const res = await new ExcelBridge().actuate(
+      request('format-cells', {
+        target: { range: 'Sales!B2:B3,A1:XFD1048576' },
+        format: { numberFormat: '#,##0' },
+      }),
+    );
+    expect(res).toMatchObject({ ok: false, error: { code: 'too_large' } });
+    expect(s.snapshot().formats.size).toBe(0);
+  });
+
   it('refuses a multi-area format that spans sheets, before touching the host', async () => {
     const s = install();
     const res = await new ExcelBridge().actuate(

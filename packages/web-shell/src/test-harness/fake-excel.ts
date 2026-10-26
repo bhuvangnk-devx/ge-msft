@@ -57,6 +57,8 @@ export interface SheetSeed {
   values: string[][];
   /** Review → Protect Sheet is on (every cell locked, the Excel default). */
   protected?: boolean;
+  /** A1 areas filled by a spilling (dynamic-array) formula; `Range.hasSpill` reports them. */
+  spill?: string[];
 }
 
 /** A workbook-scoped named range (`NamedItem`): a name → its A1 reference (no leading `=`). */
@@ -411,6 +413,20 @@ class FakeRange {
   get address(): string {
     this.requireLoaded('address');
     return this._address;
+  }
+  /** ExcelApi 1.12: true when any cell is spill output, as Office reports it. */
+  get hasSpill(): boolean {
+    this.requireLoaded('hasSpill');
+    const me = parseA1(this.rangeA1);
+    return (sheetByName(this.seed, this.sheetName).spill ?? []).some((a) => {
+      const o = parseA1(a);
+      return (
+        o.startRow < me.startRow + me.rows &&
+        me.startRow < o.startRow + o.rows &&
+        o.startCol < me.startCol + me.cols &&
+        me.startCol < o.startCol + o.cols
+      );
+    });
   }
   get rowCount(): number {
     this.requireLoaded('rowCount');

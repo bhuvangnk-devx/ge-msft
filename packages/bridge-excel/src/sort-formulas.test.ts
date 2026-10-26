@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formulasStayInRow } from './actuate-plan.js';
+import { formulasStayInRow, lockedSheetRefs } from './actuate-plan.js';
 
 describe('formulasStayInRow — formulas a sort can move with their row', () => {
   // One formula in row 2 of a range spanning columns A:F.
@@ -62,8 +62,62 @@ describe('formulasStayInRow — formulas a sort can move with their row', () => 
       expect(ok(f), f).toBe(false);
   });
 
+  it('allows fixed ranges on another sheet, so a per-row SUMIF summary can be sorted (live 2026-10-26)', () => {
+    const onSheet = (formula: string, sheet: string | undefined = 'Ringkasan Cabang') =>
+      formulasStayInRow([['', '', '', '', '', formula]], 2, 'A', false, sheet);
+    for (const f of [
+      "=SUMIF('Branch Performance'!$A$2:$A$25,A2,'Branch Performance'!$F$2:$F$25)",
+      "=AVERAGEIF('Branch Performance'!$A$2:$A$25, A2, 'Branch Performance'!$G$2:$G$25)",
+      `=(SUMIFS('Branch Performance'!$F$2:$F$25,'Branch Performance'!$A$2:$A$25,A2,'Branch Performance'!$C$2:$C$25,"Jun 2026")-1)`,
+      '=COUNTIFS(Data!A$2:A$99,B2)',
+      '=Data!$B$5*E2',
+    ])
+      expect(onSheet(f), f).toBe(true);
+    for (const f of [
+      '=Data!A2', // relative row: Excel shifts it when the row moves
+      '=SUMIF(Data!$A2:$A$25,A2,Data!$F$2:$F$25)', // one end not row-locked
+      "=SUMIF('Ringkasan Cabang'!$A$2:$A$5,A2)", // the sorted sheet itself, by name
+      '=SUM(Jan:Mar!$B$2)', // 3-D reference
+      "=SUM('Jan:Mar'!$B$2)",
+      '=[Book.xlsx]Data!$B$2', // another workbook
+      '=SUMPRODUCT(Data!$A$2:$A$9)', // not on the function allow-list
+      // Security review: a `"` in a quoted sheet name must not hide text from the guard.
+      `='x"y'!$A$1+B9+RAND()+OFFSET(A1,3,0)+'x"y'!$A$1`,
+      "='[Book2.xlsx]Data'!$A$2:$A$25", // another workbook, quoted
+      '=SUM(Data!$A$2:$A$9:B5)', // a chained relative cell
+    ])
+      expect(onSheet(f), f).toBe(false);
+    // The sorted sheet's name is unknown: no sheet-qualified reference can be shown to be elsewhere.
+    expect(formulasStayInRow([['', '', '', '', '', '=Data!$B$5*E2']], 2, 'A', false)).toBe(false);
+  });
+
   it('skips the header row when the range has headers', () => {
     expect(formulasStayInRow([['=SUM(A2:A9)'], ['=A2*2']], 1, 'A', true)).toBe(true);
     expect(formulasStayInRow([['=SUM(A2:A9)'], ['=A2*2']], 1, 'A', false)).toBe(false);
+  });
+});
+
+describe('lockedSheetRefs — the other-sheet ranges a sort must find constant', () => {
+  it('lists each other-sheet area once, sheet names unquoted', () => {
+    expect(
+      lockedSheetRefs(
+        [
+          ['Cabang', 'Total'],
+          [
+            "=SUMIF('Branch Performance'!$A$2:$A$25,A2,'Branch Performance'!$F$2:$F$25)",
+            '=Data!$B$5',
+          ],
+          [
+            "=SUMIF('Branch Performance'!$A$2:$A$25,A3,'Branch Performance'!$F$2:$F$25)",
+            '="Data!$Z$1"',
+          ],
+        ],
+        true,
+      ),
+    ).toEqual([
+      { sheet: 'Branch Performance', area: '$A$2:$A$25' },
+      { sheet: 'Branch Performance', area: '$F$2:$F$25' },
+      { sheet: 'Data', area: '$B$5' },
+    ]);
   });
 });

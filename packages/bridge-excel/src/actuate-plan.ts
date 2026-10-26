@@ -326,6 +326,11 @@ export function formatAreas(
   for (const [i, piece] of pieces.entries()) {
     const m = A1_AREA_RE.exec(piece);
     if (!m) return { code: 'bad_range', error: `not an A1 range: ${piece}` };
+    // Inside the grid (XFD1048576), so no area can fail at the host after another was written.
+    const cols = [m[2]!, m[4] ?? m[2]!].map(columnIndex);
+    const rows = [Number(m[3]), Number(m[5] ?? m[3])];
+    if (cols.some((c) => c > 16_384) || rows.some((r) => r < 1 || r > 1_048_576))
+      return { code: 'bad_range', error: `outside the worksheet: ${piece}` };
     const sheet = m[1] === undefined ? undefined : m[1].replace(/^'|'$/g, '').replace(/''/g, "'");
     if (i === 0) sheetName = sheet;
     else if (sheet !== undefined && sheet !== sheetName)
@@ -567,9 +572,54 @@ const ROW_SAFE_FUNCTIONS = new Set(
     'EXACT EXP FIND FLOOR IF IFERROR IFNA IFS INT ISBLANK ISERROR ISNUMBER ISTEXT LEFT LEN LN LOG ' +
     'LOG10 LOWER MAX MAXA MEDIAN MID MIN MINA MOD MONTH N NOT OR POWER PRODUCT PROPER REPT RIGHT ' +
     'ROUND ROUNDDOWN ROUNDUP SEARCH SIGN SQRT SUBSTITUTE SUM SWITCH TEXT TEXTJOIN TRIM TRUNC UPPER ' +
-    'VALUE XOR YEAR'
+    'VALUE XOR YEAR SUMIF SUMIFS AVERAGEIF AVERAGEIFS COUNTIF COUNTIFS MAXIFS MINIFS'
   ).split(' '),
 );
+
+/** `Sheet!A1` / `'My Sheet'!$A$1:$B$9`: a single-sheet, sheet-qualified A1 area. */
+const OTHER_SHEET_REF_RE =
+  /(^|[^\w.$':\]])('(?:[^']|'')+'|[A-Za-z_][\w.]*)!(\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)(?![\w.(:])/g;
+
+/**
+ * Blank string literals. One left-to-right pass reads a quoted sheet name (`'x"y'!`) before a `"`
+ * inside it can open a string, so no text is hidden from the checks (security review M1).
+ */
+function blankStrings(code: string): string {
+  return code.replace(/'(?:[^']|'')+'!|"(?:[^"]|"")*"/g, (m) => (m.startsWith('"') ? ' ' : m));
+}
+
+/**
+ * The other-sheet areas the formulas in the rows a sort moves read. The bridge loads them and
+ * refuses the sort unless they hold only constants: a formula there could read the sorted sheet
+ * and change after the sort (security review M2).
+ */
+export function lockedSheetRefs(
+  formulas: readonly (readonly unknown[])[],
+  hasHeaders: boolean,
+): { sheet: string; area: string }[] {
+  const seen = new Map<string, { sheet: string; area: string }>();
+  for (const row of formulas.slice(hasHeaders ? 1 : 0))
+    for (const cell of row) {
+      const formula = String(cell ?? '');
+      if (!formula.startsWith('=')) continue;
+      for (const m of blankStrings(formula.slice(1)).matchAll(OTHER_SHEET_REF_RE)) {
+        const raw = m[2]!;
+        const sheet = raw.startsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw;
+        const key = `${sheet}\u0000${m[3]}`;
+        if (!seen.has(key)) seen.set(key, { sheet, area: m[3]! });
+      }
+    }
+  return [...seen.values()];
+}
+
+/** Cells in an A1 area (`$A$2:$C$9` → 24); Infinity when it is not one. */
+export function areaCellCount(area: string): number {
+  const m = /^\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/.exec(area);
+  if (!m) return Infinity;
+  const cols = Math.abs(columnIndex(m[3] ?? m[1]!) - columnIndex(m[1]!)) + 1;
+  const rows = Math.abs(Number(m[4] ?? m[2]) - Number(m[2])) + 1;
+  return cols * rows;
+}
 
 const columnIndex = (letters: string): number =>
   [...letters.toUpperCase()].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
@@ -579,8 +629,13 @@ const columnIndex = (letters: string): number =>
  * columns, by relative row, and only built-in functions from {@link ROW_SAFE_FUNCTIONS}. Excel
  * adjusts such references when it moves the row, so each result stays the same (`=E2/D2` →
  * `=E5/D5`). Everything else is refused: another row, a column outside the range, an absolute row
- * (`E$2`), another sheet, a table, spill, trim or whole-column/row reference, a defined name, or any
- * other function. Allow-list: once the known tokens are removed, only operators may remain.
+ * (`E$2`), a table, spill, trim or whole-column/row reference, a defined name, or any other
+ * function. One exception: a reference to ANOTHER sheet whose rows are `$`-locked at both ends
+ * (`'Data'!$A$2:$A$25`) is allowed: a row sort neither rewrites it nor changes the cells it reads,
+ * so a per-row `SUMIF` summary keeps its results (the bridge also checks those cells are constants,
+ * {@link lockedSheetRefs}). A relative row there, the sorted sheet by name,
+ * a 3-D or another workbook's reference stays refused; without `sheetName` every sheet reference is.
+ * Allow-list: once the known tokens are removed, only operators may remain.
  * `firstRow`/`firstColumn` give the sheet position of `formulas[0][0]`.
  */
 export function formulasStayInRow(
@@ -588,6 +643,7 @@ export function formulasStayInRow(
   firstRow: number,
   firstColumn: string,
   hasHeaders: boolean,
+  sheetName?: string,
 ): boolean {
   const left = columnIndex(firstColumn);
   const right = left + (formulas[0]?.length ?? 0) - 1;
@@ -597,11 +653,30 @@ export function formulasStayInRow(
       const formula = String(cell ?? '');
       if (!formula.startsWith('=')) continue;
       // String literals are text, not references ("" escapes a quote).
-      let code = formula.slice(1).replace(/"(?:[^"]|"")*"/g, ' ');
+      let code = blankStrings(formula.slice(1));
+      let safe = true;
+      code = code.replace(
+        OTHER_SHEET_REF_RE,
+        (_m, prefix: string, rawSheet: string, area: string) => {
+          const name = rawSheet.startsWith("'")
+            ? rawSheet.slice(1, -1).replace(/''/g, "'")
+            : rawSheet;
+          const rowsLocked = area.split(':').every((end) => /\$\d+$/.test(end));
+          if (
+            !sheetName ||
+            name.toLowerCase() === sheetName.toLowerCase() ||
+            name.includes(':') ||
+            /[[\]]/.test(name) ||
+            !rowsLocked
+          )
+            safe = false;
+          return `${prefix} `;
+        },
+      );
+      if (!safe) return false;
       if (/[[\]!'#\\@]|:\.|\.:/.test(code)) return false;
       // A whole-row reference (`2:2`, `$3:$9`) spans every column of other rows' data.
       if (/(?<![\w.$])\$?\d+:\$?\d+(?![\w.])/.test(code)) return false;
-      let safe = true;
       code = code
         .replace(
           /(?<![\w.$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![\w(.])/g,
