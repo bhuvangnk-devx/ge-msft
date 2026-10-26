@@ -959,7 +959,9 @@ export class ExcelBridge implements DocBridge {
         );
       // A fixed range on another sheet is safe only while it holds constants: a formula there could
       // read this sheet and change after the sort (security review M2).
-      const refs = hasFormulas ? lockedSheetRefs(before.formulas!, plan.hasHeaders) : [];
+      const refs = hasFormulas
+        ? lockedSheetRefs(before.formulas!, plan.hasHeaders, sheet.name)
+        : [];
       if (refs.length > 0) {
         // Bounded before any load: a locked whole-sheet range would otherwise read billions of cells.
         if (
@@ -970,7 +972,7 @@ export class ExcelBridge implements DocBridge {
             'has_formulas',
             'These formulas read too many other cells to check. Sort it in Excel.',
           );
-        // Spill output reads back as plain values; without `hasSpill` (ExcelApi 1.12) it cannot be
+        // `{=…}` is an array formula or data table. Spill output reads back as plain values; without `hasSpill` (ExcelApi 1.12) it cannot be
         // told apart, so the sort is refused (security review, spill follow-up).
         if (!isSet('ExcelApi', '1.12'))
           return fail(
@@ -987,7 +989,7 @@ export class ExcelBridge implements DocBridge {
           read.some(
             (r) =>
               r.hasSpill !== false ||
-              r.formulas.some((row) => row.some((f) => String(f ?? '').startsWith('='))),
+              r.formulas.some((row) => row.some((f) => /^[={]/.test(String(f ?? '')))),
           )
         )
           return fail(

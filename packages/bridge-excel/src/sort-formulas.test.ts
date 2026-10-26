@@ -121,3 +121,45 @@ describe('lockedSheetRefs — the other-sheet ranges a sort must find constant',
     ]);
   });
 });
+
+describe('row-locked ranges on the sorted sheet, outside the sorted block (live 2026-10-26)', () => {
+  // A summary in K1:N5 next to its data in A:H; one formula in row 2, column L.
+  const guard = (formula: string, sheet: string | undefined = 'Branch Performance') =>
+    formulasStayInRow([['', formula, '', '']], 2, 'K', false, sheet);
+
+  it('allows fixed areas that the sort cannot move', () => {
+    for (const f of [
+      '=SUMIF($A$2:$A$25,K2,$F$2:$F$25)',
+      '=AVERAGEIF(A$2:A$25,K2,G$2:G$25)',
+      '=SUMIF($A$2:$A$25,K2,$F$2:$F$25)/$Z$1',
+    ])
+      expect(guard(f), f).toBe(true);
+  });
+
+  it('refuses fixed areas inside the sorted block, half-locked areas, or an unknown sheet', () => {
+    for (const f of [
+      '=SUM($L$2:$L$5)', // inside K:N rows 2-5
+      '=SUM($K$1:$K$9)', // overlaps the block
+      '=SUMIF($A$2:A25,K2,$F$2:$F$25)', // one end not row-locked
+      '=SUMIF(A2:$A$25,K2,$F$2:$F$25)',
+    ])
+      expect(guard(f), f).toBe(false);
+    expect(
+      formulasStayInRow([['', '=SUMIF($A$2:$A$25,K2,$F$2:$F$25)', '', '']], 2, 'K', false),
+    ).toBe(false);
+  });
+
+  it('lists the same-sheet areas for the constants check', () => {
+    expect(
+      lockedSheetRefs(
+        [['', '=SUMIF($A$2:$A$25,K2,$F$2:$F$25)+Data!$B$1']],
+        false,
+        'Branch Performance',
+      ),
+    ).toEqual([
+      { sheet: 'Data', area: '$B$1' },
+      { sheet: 'Branch Performance', area: '$A$2:$A$25' },
+      { sheet: 'Branch Performance', area: '$F$2:$F$25' },
+    ]);
+  });
+});

@@ -801,6 +801,58 @@ describe('Excel full-stack integration', () => {
     expect(results.some((r) => r.startsWith('sort-range — has_formulas'))).toBe(true);
   });
 
+  it.each([
+    ['sorts', ['1', '2', '3', '4'], ['Cabang', 'Medan', 'Jakarta']],
+    [
+      'refuses when the fixed area holds a formula',
+      ['1', '=A2', '3', '4'],
+      ['Cabang', 'Jakarta', 'Medan'],
+    ],
+  ])(
+    'same-sheet summary over a fixed data range: %s (live 2026-10-26)',
+    async (_label, news, order) => {
+      sim = installFakeExcel(
+        excelSeed({
+          sheets: [
+            {
+              name: 'Branch Performance',
+              origin: 'A1',
+              values: [
+                ['Branch', 'New', '', 'Cabang', 'Total'],
+                ['Jakarta', news[0]!, '', 'Jakarta', '=SUMIF($A$2:$A$5,D2,$B$2:$B$5)'],
+                ['Medan', news[1]!, '', 'Medan', '=SUMIF($A$2:$A$5,D3,$B$2:$B$5)'],
+                ['Jakarta', news[2]!, '', '', ''],
+                ['Medan', news[3]!, '', '', ''],
+              ],
+            },
+          ],
+        }),
+      );
+      ui = mountStack({
+        surface: 'excel',
+        client: scriptedClient([
+          "```cmd\n/sort-range range='Branch Performance'!D1:E3 key=Total order=descending\n```",
+          '```cmd\ndone\n```',
+        ]),
+      });
+      await ui!.flush();
+      let run!: Promise<void>;
+      await ui!.act(() => {
+        run = ui!.controller.runCommands('sort the summary by total');
+      });
+      await ui!.waitFor((s) => s.pendingPlan !== undefined || !s.busy);
+      if (ui!.controller.getState().pendingPlan) await ui!.act(() => ui!.controller.approvePlan());
+      await ui!.waitFor((s) => !s.busy);
+      await run;
+      expect(
+        sim
+          .snapshot()
+          .sheets[0]!.values.slice(0, 3)
+          .map((r) => r[3]),
+      ).toEqual(order);
+    },
+  );
+
   it('formats a multi-area range in one approved block, not "outcome uncertain" (live 2026-10-26)', async () => {
     sim = installFakeExcel();
     ui = mountStack({

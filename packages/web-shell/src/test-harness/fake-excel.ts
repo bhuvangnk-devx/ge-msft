@@ -286,7 +286,7 @@ class FakeRange {
     const region = new FakeRange(
       this.seed,
       this.sheetName,
-      stripSheet(usedAddress(sheetByName(this.seed, this.sheetName))),
+      currentRegion(sheetByName(this.seed, this.sheetName), parseA1(this.rangeA1)),
     );
     // Joins the batch like any other range, so its loads resolve at the next sync.
     return this.tracker ? this.tracker.range(region) : region;
@@ -1144,6 +1144,36 @@ interface FakeExcelNamespace {
 /* ─────────────────────────── grid read/write helpers ───────────────────── */
 
 /** Read a sub-grid of a seeded sheet at a zero-based offset, padding short rows with `''`. */
+/**
+ * Excel's current region: grow the block while a row or column next to it (diagonals included) has
+ * a value, so a block separated from other data by a blank row and column stands alone.
+ */
+function currentRegion(
+  sheet: SheetSeed,
+  span: { startRow: number; startCol: number; rows: number; cols: number },
+): string {
+  const filled = (r: number, c: number): boolean =>
+    r >= 0 && c >= 0 && readGrid(sheet, r, c, 1, 1)[0]![0] !== '';
+  let [r1, c1] = [span.startRow, span.startCol];
+  let [r2, c2] = [r1 + span.rows - 1, c1 + span.cols - 1];
+  const rowHas = (r: number): boolean => {
+    for (let c = c1 - 1; c <= c2 + 1; c++) if (filled(r, c)) return true;
+    return false;
+  };
+  const colHas = (c: number): boolean => {
+    for (let r = r1 - 1; r <= r2 + 1; r++) if (filled(r, c)) return true;
+    return false;
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    if (rowHas(r1 - 1)) [r1, changed] = [r1 - 1, true];
+    if (rowHas(r2 + 1)) [r2, changed] = [r2 + 1, true];
+    if (colHas(c1 - 1)) [c1, changed] = [c1 - 1, true];
+    if (colHas(c2 + 1)) [c2, changed] = [c2 + 1, true];
+  }
+  return `${cellRef(c1, r1)}:${cellRef(c2, r2)}`;
+}
+
 function readGrid(
   sheet: SheetSeed,
   startRow: number,

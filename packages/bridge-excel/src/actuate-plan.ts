@@ -580,6 +580,10 @@ const ROW_SAFE_FUNCTIONS = new Set(
 const OTHER_SHEET_REF_RE =
   /(^|[^\w.$':\]])('(?:[^']|'')+'|[A-Za-z_][\w.]*)!(\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)(?![\w.(:])/g;
 
+/** `$A$2:$A$25` / `A$2` on the sorted sheet: an area whose rows are `$`-locked at both ends. */
+const SAME_SHEET_LOCKED_RE =
+  /(^|[^\w.$:])(\$?[A-Za-z]{1,3}\$\d+(?::\$?[A-Za-z]{1,3}\$\d+)?)(?![\w.(:])/g;
+
 /**
  * Blank string literals. One left-to-right pass reads a quoted sheet name (`'x"y'!`) before a `"`
  * inside it can open a string, so no text is hidden from the checks (security review M1).
@@ -596,18 +600,28 @@ function blankStrings(code: string): string {
 export function lockedSheetRefs(
   formulas: readonly (readonly unknown[])[],
   hasHeaders: boolean,
+  sheetName?: string,
 ): { sheet: string; area: string }[] {
   const seen = new Map<string, { sheet: string; area: string }>();
   for (const row of formulas.slice(hasHeaders ? 1 : 0))
     for (const cell of row) {
       const formula = String(cell ?? '');
       if (!formula.startsWith('=')) continue;
-      for (const m of blankStrings(formula.slice(1)).matchAll(OTHER_SHEET_REF_RE)) {
+      const code = blankStrings(formula.slice(1));
+      const add = (sheet: string, area: string) => {
+        const key = `${sheet}\u0000${area}`;
+        if (!seen.has(key)) seen.set(key, { sheet, area });
+      };
+      for (const m of code.matchAll(OTHER_SHEET_REF_RE)) {
         const raw = m[2]!;
-        const sheet = raw.startsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw;
-        const key = `${sheet}\u0000${m[3]}`;
-        if (!seen.has(key)) seen.set(key, { sheet, area: m[3]! });
+        add(raw.startsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw, m[3]!);
       }
+      // Fixed areas on the sorted sheet itself (outside the sorted block; the guard checks that).
+      if (sheetName !== undefined)
+        for (const m of code
+          .replace(OTHER_SHEET_REF_RE, (_m, prefix: string) => `${prefix} `)
+          .matchAll(SAME_SHEET_LOCKED_RE))
+          add(sheetName, m[2]!);
     }
   return [...seen.values()];
 }
@@ -633,7 +647,9 @@ const columnIndex = (letters: string): number =>
  * function. One exception: a reference to ANOTHER sheet whose rows are `$`-locked at both ends
  * (`'Data'!$A$2:$A$25`) is allowed: a row sort neither rewrites it nor changes the cells it reads,
  * so a per-row `SUMIF` summary keeps its results (the bridge also checks those cells are constants,
- * {@link lockedSheetRefs}). A relative row there, the sorted sheet by name,
+ * {@link lockedSheetRefs}). The same holds for a row-locked area on the sorted sheet that lies
+ * outside the sorted block (`=SUMIF($A$2:$A$25,K2,…)` beside the data): the sort moves only the
+ * block's cells. A relative row there, the sorted sheet by name,
  * a 3-D or another workbook's reference stays refused; without `sheetName` every sheet reference is.
  * Allow-list: once the known tokens are removed, only operators may remain.
  * `firstRow`/`firstColumn` give the sheet position of `formulas[0][0]`.
@@ -647,6 +663,7 @@ export function formulasStayInRow(
 ): boolean {
   const left = columnIndex(firstColumn);
   const right = left + (formulas[0]?.length ?? 0) - 1;
+  const lastRow = firstRow + formulas.length - 1;
   for (let r = hasHeaders ? 1 : 0; r < formulas.length; r++) {
     const row = firstRow + r;
     for (const cell of formulas[r] ?? []) {
@@ -677,6 +694,20 @@ export function formulasStayInRow(
       if (/[[\]!'#\\@]|:\.|\.:/.test(code)) return false;
       // A whole-row reference (`2:2`, `$3:$9`) spans every column of other rows' data.
       if (/(?<![\w.$])\$?\d+:\$?\d+(?![\w.])/.test(code)) return false;
+      // A row-locked area on this sheet is safe only outside the block the sort moves.
+      code = code.replace(SAME_SHEET_LOCKED_RE, (_m, prefix: string, area: string) => {
+        const [a, b = a] = area.split(':');
+        const cols = [a, b].map((end) => columnIndex(/[A-Za-z]+/.exec(end!)![0]));
+        const rows = [a, b].map((end) => Number(/\d+$/.exec(end!)![0]));
+        const overlaps =
+          Math.min(...cols) <= right &&
+          Math.max(...cols) >= left &&
+          Math.min(...rows) <= lastRow &&
+          Math.max(...rows) >= firstRow;
+        if (!sheetName || overlaps) safe = false;
+        return `${prefix} `;
+      });
+      if (!safe) return false;
       code = code
         .replace(
           /(?<![\w.$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![\w(.])/g,
