@@ -253,7 +253,8 @@ function formulaCells(sheet: SheetSeed): Set<string> {
     const origin = parseA1(sheet.origin);
     sheet.values.forEach((row, r) =>
       row.forEach((value, c) => {
-        if (value.startsWith('=')) cells!.add(`${origin.startRow + r}:${origin.startCol + c}`);
+        if (String(value ?? '').startsWith('='))
+          cells!.add(`${origin.startRow + r}:${origin.startCol + c}`);
       }),
     );
     sheetFormulaCells.set(sheet, cells);

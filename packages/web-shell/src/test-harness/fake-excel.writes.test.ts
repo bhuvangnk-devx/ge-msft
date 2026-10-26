@@ -67,6 +67,34 @@ describe('fake-excel object writes driven by the real ExcelBridge', () => {
     expect(s.snapshot().sheets[0]!.values[1]![6]).toBe('99');
   });
 
+  it('sorts a sheet seeded with numbers (scenario seeds are JSON numbers, not strings)', async () => {
+    sim = installFakeExcel(
+      excelSeed({
+        sheets: [
+          {
+            name: 'Sales',
+            origin: 'A1',
+            values: [
+              ['Key', 'Amount'],
+              ['a', 1],
+              ['b', 3],
+            ] as never,
+          },
+        ],
+      }),
+    );
+    await Excel.run(async (ctx) => {
+      const range = ctx.workbook.worksheets.getItem('Sales').getRange('A1:B3');
+      range.sort.apply([{ key: 1, ascending: false }], false, true);
+      await ctx.sync();
+    });
+    expect(sim.snapshot().sheets[0]!.values.map((row) => String(row[1]))).toEqual([
+      'Amount',
+      '3',
+      '1',
+    ]);
+  });
+
   it('moves formula identity with sorted rows while retaining formula-looking literal text', async () => {
     sim = installFakeExcel(
       excelSeed({
