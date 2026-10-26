@@ -222,8 +222,9 @@ describe('slide insertion outcomes', () => {
       VITE_WIF_PROVIDER_ID: 'test-provider',
       VITE_ENTRA_TENANT_ID: guid,
       VITE_ENTRA_CLIENT_ID: guid,
+      VITE_ENTRA_AUTHORITY: `https://login.microsoftonline.com/${guid}`,
     }))
-      vi.stubEnv(key, process.env[key] || value);
+      vi.stubEnv(key, value);
     const network = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('unexpected network'));

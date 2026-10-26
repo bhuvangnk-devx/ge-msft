@@ -208,9 +208,7 @@ export class WordBridge implements DocBridge {
 
   async captureDocState(): Promise<DocStateSnapshot | undefined> {
     const [paras, selText] = await Promise.all([
-      this.host.readParagraphPage
-        ? this.host.readParagraphPage(0, 61)
-        : this.host.readParagraphs(),
+      this.host.readParagraphPage ? this.host.readParagraphPage(0, 61) : this.host.readParagraphs(),
       this.host.readSelectionText(),
     ]);
     if (paras.length === 0) return undefined;

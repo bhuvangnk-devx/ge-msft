@@ -305,7 +305,6 @@ export class ExcelBridge implements DocBridge {
       used.load('address,rowCount,columnCount,isNullObject');
 
       const names = ctx.workbook.names;
-      const wantNames = isSet('ExcelApi', '1.7');
       if (wantNames) names.load('items/name,items/type,items/formula');
       const allSheets = ctx.workbook.worksheets;
       allSheets.load('items/name,items/visibility');
