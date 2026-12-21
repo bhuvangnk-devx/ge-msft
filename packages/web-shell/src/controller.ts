@@ -1613,6 +1613,10 @@ export class PanelController {
           this.patchMessage(replyId, (m) => ({
             text: `${m.text}${m.text ? '\n\n' : ''}${message}`,
           }));
+        } else if (incomplete) {
+          // No closing message: the model's streamed prose may still claim the change.
+          const note = uiStrings(this.state.language ?? 'en').noChangeMade;
+          this.patchMessage(replyId, (m) => ({ text: `${m.text}${m.text ? '\n\n' : ''}${note}` }));
         }
         this.addStep('done', incomplete ? 'Stopped: no change made' : 'Done');
         return;

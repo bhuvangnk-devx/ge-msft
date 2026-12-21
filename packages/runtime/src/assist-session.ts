@@ -886,12 +886,20 @@ export class AssistSession {
         await this.toolOperation('evidence:verify', {}, () => this.activeEvidence!.verify(signal));
       await this.hooks.run('task:verify', { outcome }, this.hookContext());
       consumed = true;
-      if (
+      if (completion !== undefined && task.status === 'completed') yield completion;
+      else if (
         completion !== undefined &&
-        (task.status === 'completed' ||
-          (task.status === 'needs-user' && doneMessage(completion) !== undefined))
+        task.status === 'needs-user' &&
+        doneMessage(completion) !== undefined
       )
-        yield completion;
+        // The model explains a refused write; nothing landed, so the pane must not say "Done"
+        // (CIMB T3, security review: no_compose then `done "Draft created."`).
+        yield sharedOut ||
+        task.effects.some((result) =>
+          ['verified', 'unverified', 'uncertain'].includes(assessActuationResult(result)),
+        )
+          ? completion
+          : ({ ...completion, incomplete: true as const } as typeof completion);
     } catch (error) {
       task.status =
         signal?.aborted || (error instanceof Error && error.name === 'AbortError')
@@ -1902,6 +1910,7 @@ export class AssistSession {
         // Nothing landed or may have landed: a failed write or a share is not a change (M1).
         const unchanged =
           this.changeExpected &&
+          this.shareCountThisTask === 0 &&
           !(this.task?.effects ?? []).some((result) =>
             ['verified', 'unverified', 'uncertain'].includes(assessActuationResult(result)),
           );
