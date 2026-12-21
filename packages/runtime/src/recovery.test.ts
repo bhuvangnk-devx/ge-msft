@@ -393,6 +393,35 @@ describe('unresolved write footprints', () => {
     expect(f.cells()).toEqual([[3]]);
   });
 
+  it('releases a readback-only receipt saved by a pane from before the fix (CIMB T5)', async () => {
+    const f = fixture();
+    const original = f.bridge.actuate;
+    // Excel stored the write in a form the old readback could not match.
+    f.bridge.actuate = async (r) => {
+      const result = await original(r);
+      f.edit(99);
+      return {
+        ...result,
+        verification: {
+          status: 'mismatch' as const,
+          message: 'The cells do not match the reviewed write or contain formula errors.',
+        },
+      };
+    };
+    const old = new RecoveryCoordinator(f.bridge, 'owner');
+    const first = await old.prepare(f.request(2));
+    await old.execute(first, () => f.bridge.actuate(first));
+    f.bridge.actuate = original;
+    // An older pane saved the receipt without the settled flag.
+    const load = f.bridge.recoveryStorage!.load;
+    f.bridge.recoveryStorage!.load = async (owner) =>
+      ((await load(owner)) as Record<string, unknown>[]).map(({ settled: _, ...r }) => r);
+    const upgraded = new RecoveryCoordinator(f.bridge, 'owner');
+    const next = await upgraded.prepare(f.request(3));
+    expect(await upgraded.execute(next, () => f.bridge.actuate(next))).toMatchObject({ ok: true });
+    expect(f.cells()).toEqual([[3]]);
+  });
+
   it('still blocks a host failure after the readback-only fix', async () => {
     const f = fixture();
     const recovery = new RecoveryCoordinator(f.bridge, 'owner');
