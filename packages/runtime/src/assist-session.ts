@@ -1017,6 +1017,8 @@ export class AssistSession {
   private changeAwaited = false;
   /** The confirmed plan asks for a change (unlike {@link changeAwaited}, never cleared mid-task). */
   private changeExpected = false;
+  /** A program line failed in this task (validation or dry-run): a later `done` is not a success. */
+  private failedInTask = false;
   /** A read returned data earlier in this task, so an answer can rest on it (security review M2). */
   private readOkInTask = false;
   /** Whether this task was already asked once to answer instead of ending with a bare `done`. */
@@ -1798,6 +1800,7 @@ export class AssistSession {
       (confirmedPlanChanges(task) ??
         planDescribesChange({ steps: commandIntentText(task).split('\n') }));
     this.changeExpected = this.changeAwaited;
+    this.failedInTask = false;
     this.readOkInTask = false;
     this.answerOnlyIntent = answerOnlyIntent(task);
     this.tableSizeAsked = tableSizeAsked(commandIntentText(task));
@@ -1894,6 +1897,7 @@ export class AssistSession {
         turnProvenance,
       );
 
+      if (failed || repair) this.failedInTask = true;
       if (done) {
         // Nothing landed or may have landed: a failed write or a share is not a change (M1).
         const unchanged =
@@ -1901,6 +1905,11 @@ export class AssistSession {
           !(this.task?.effects ?? []).some((result) =>
             ['verified', 'unverified', 'uncertain'].includes(assessActuationResult(result)),
           );
+        // The confirmed plan asked for a change, nothing changed, and a line failed on the way:
+        // the model's `done` closes a failed task, not a finished one (CIMB T3: "Done", then
+        // "Task completed. 0 changes applied"). The task guard then marks the answer incomplete.
+        if (unchanged && this.failedInTask && this.task?.status === 'running')
+          this.task.status = 'incomplete';
         yield {
           type: 'done',
           turn,
