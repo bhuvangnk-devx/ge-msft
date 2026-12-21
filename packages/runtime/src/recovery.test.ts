@@ -360,7 +360,9 @@ describe('unresolved write footprints', () => {
     });
     const recovery = new RecoveryCoordinator(f.bridge, 'owner');
     const first = await recovery.prepare(f.request(2));
-    expect(await recovery.execute(first, () => f.bridge.actuate(first))).toMatchObject({ ok: true });
+    expect(await recovery.execute(first, () => f.bridge.actuate(first))).toMatchObject({
+      ok: true,
+    });
     expect(recovery.list()).toMatchObject([{ state: 'uncertain', canUndo: false }]);
     f.bridge.actuate = original;
     const next = await recovery.prepare(f.request(3));
@@ -368,7 +370,40 @@ describe('unresolved write footprints', () => {
     expect(f.cells()).toEqual([[3]]);
     // A restarted pane reads the same receipts from the workbook and is not blocked either.
     const restarted = new RecoveryCoordinator(f.bridge, 'owner');
+    await restarted.inspect();
     await expect(restarted.prepare(f.request(4))).resolves.toMatchObject({ kind: 'write-cells' });
+  });
+
+  it('keeps a readback-only write non-blocking when recovery history is opened (CIMB T5)', async () => {
+    const f = fixture();
+    const original = f.bridge.actuate;
+    // Excel stored something the readback cannot match to the request.
+    f.bridge.actuate = async (r) => {
+      const result = await original(r);
+      f.edit(99);
+      return { ...result, verification: { status: 'mismatch' as const } };
+    };
+    const recovery = new RecoveryCoordinator(f.bridge, 'owner');
+    const first = await recovery.prepare(f.request(2));
+    await recovery.execute(first, () => f.bridge.actuate(first));
+    f.bridge.actuate = original;
+    expect(await recovery.inspect()).toMatchObject([{ state: 'uncertain', canUndo: false }]);
+    const next = await recovery.prepare(f.request(3));
+    expect(await recovery.execute(next, () => f.bridge.actuate(next))).toMatchObject({ ok: true });
+    expect(f.cells()).toEqual([[3]]);
+  });
+
+  it('still blocks a host failure after the readback-only fix', async () => {
+    const f = fixture();
+    const recovery = new RecoveryCoordinator(f.bridge, 'owner');
+    const first = await recovery.prepare(f.request(2));
+    await recovery.execute(first, async () => {
+      // Office changed the cells, then rejected the batch: the outcome is unknown.
+      f.edit(99);
+      throw new Error('batch rejected');
+    });
+    await recovery.inspect();
+    await expect(recovery.prepare(f.request(3))).rejects.toThrow('unresolved write overlaps');
   });
 
   it('rechecks storage under the execution lock when two panes prepared before either wrote', async () => {

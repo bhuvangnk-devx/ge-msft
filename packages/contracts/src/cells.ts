@@ -26,12 +26,89 @@ export function cellsMatchRequest(snapshot: CellSnapshot, request: ActuationRequ
     row.every((v, c) => {
       const wantedFormula = formulas[r]?.[c] ?? '';
       const actualFormula = snapshot.formulas?.[r]?.[c] ?? '';
-      if (wantedFormula.startsWith('=')) return actualFormula === wantedFormula;
-      return (
-        !actualFormula.startsWith('=') && String(snapshot.values[r]?.[c] ?? '') === String(v ?? '')
-      );
+      if (wantedFormula.startsWith('='))
+        return normalizeFormula(actualFormula) === normalizeFormula(wantedFormula);
+      return !actualFormula.startsWith('=') && valueMatches(snapshot.values[r]?.[c], v);
     }),
   );
+}
+
+const IDENT = /[A-Za-z0-9_.$!']/;
+/**
+ * Excel stores a formula with upper-case names and references and without the spaces a person or
+ * model typed. Compare that canonical form; text inside double quotes keeps its case and spaces.
+ */
+export function normalizeFormula(formula: string): string {
+  let out = '';
+  let quoted = false; // inside "text": case and spaces kept
+  let sheet = false; // inside 'sheet name': spaces kept, case folded
+  let bracket = 0; // inside [structured reference]: spaces kept, case folded
+  let pendingSpace = false;
+  for (const ch of formula.trim()) {
+    if (quoted) {
+      out += ch;
+      if (ch === '"') quoted = false;
+      continue;
+    }
+    if (sheet || bracket > 0) {
+      out += ch.toUpperCase();
+      if (sheet && ch === "'") sheet = false;
+      else if (!sheet && ch === '[') bracket++;
+      else if (!sheet && ch === ']') bracket--;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      pendingSpace = true;
+      continue;
+    }
+    // A space between two names or references is Excel's intersection operator: keep one.
+    if (pendingSpace && IDENT.test(out.at(-1) ?? '') && (IDENT.test(ch) || ch === '"')) out += ' ';
+    pendingSpace = false;
+    if (ch === '"') quoted = true;
+    else if (ch === "'") sheet = true;
+    else if (ch === '[') bracket = 1;
+    out += ch.toUpperCase();
+  }
+  return out;
+}
+
+const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+const GROUPED_NUMBER = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
+/** The number Excel stores for typed text such as "10%", "1,000" or " 7 "; undefined otherwise. */
+function typedNumber(text: string): { value: number; percent: boolean } | undefined {
+  let t = text.trim();
+  let scale = 1;
+  if (t.endsWith('%')) {
+    t = t.slice(0, -1).trim();
+    scale = 100;
+  }
+  if (GROUPED_NUMBER.test(t)) t = t.replace(/,/g, '');
+  if (!PLAIN_NUMBER.test(t)) return undefined;
+  // Excel drops leading zeros (account numbers, branch codes) and digits past 15: that is data loss.
+  if (/^[+-]?0\d/.test(t)) return undefined;
+  const mantissa = t
+    .replace(/[eE].*$/, '')
+    .replace(/[^0-9]/g, '')
+    .replace(/^0+/, '');
+  if (mantissa.replace(/0+$/, '').length > 15) return undefined;
+  const n = Number(t) / scale;
+  return Number.isFinite(n) ? { value: n, percent: scale !== 1 } : undefined;
+}
+
+function valueMatches(actual: CellValue | undefined, wanted: CellValue | undefined): boolean {
+  if (String(actual ?? '') === String(wanted ?? '')) return true;
+  if (typeof wanted !== 'string') return false;
+  if (typeof actual === 'number') {
+    const n = typedNumber(wanted);
+    if (!n) return false;
+    // A plain number must match exactly; a percent may differ by the division's rounding only.
+    return n.percent
+      ? Math.abs(n.value - actual) <= 4 * Number.EPSILON * Math.abs(actual)
+      : n.value === actual;
+  }
+  if (typeof actual === 'boolean')
+    return wanted.trim().toUpperCase() === String(actual).toUpperCase();
+  return false;
 }
 export function hasFormulaErrors(snapshot: CellSnapshot): boolean {
   return snapshot.values.some((row, r) =>

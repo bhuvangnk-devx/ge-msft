@@ -38,6 +38,12 @@ const RecordSchema = z.object({
   parentId: z.string().optional(),
   undo: z.boolean().optional(),
   message: z.string().max(1000).optional(),
+  /**
+   * The host finished the write (ok, nothing pending) and only the readback could not confirm it.
+   * Undo stays off, but a new reviewed write may replace these cells: it is prepared on a fresh
+   * capture and guarded by that capture's hash.
+   */
+  settled: z.boolean().optional(),
 });
 type RecoveryRecord = z.infer<typeof RecordSchema>;
 export interface RecoverySummary {
@@ -69,6 +75,10 @@ const byteSize = (value: unknown): number =>
   new TextEncoder().encode(JSON.stringify(value)).byteLength;
 const now = (): string => new Date().toISOString();
 const queues = new Map<string, Promise<unknown>>();
+/** An unresolved write whose cells stay closed to new writes until someone inspects them. */
+function blocksWrites(record: RecoveryRecord): boolean {
+  return isUnresolved(record) && !(record.state === 'uncertain' && record.settled);
+}
 function isUnresolved(record: RecoveryRecord): boolean {
   return (
     record.state === 'applying' ||
@@ -78,8 +88,15 @@ function isUnresolved(record: RecoveryRecord): boolean {
   );
 }
 
-/** Worksheet IDs survive renames; host-captured locators supply canonical cell coordinates. */
-function overlaps(left: CellSnapshot, right: CellSnapshot): boolean {
+/**
+ * Worksheet IDs survive renames; host-captured locators supply canonical cell coordinates. With
+ * 'covers', whether `left` contains every cell of `right` (a malformed locator never covers).
+ */
+function overlaps(
+  left: CellSnapshot,
+  right: CellSnapshot,
+  mode: 'overlaps' | 'covers' = 'overlaps',
+): boolean {
   if (left.surface !== right.surface || left.documentId !== right.documentId) return false;
   if (left.objectId && right.objectId && left.objectId !== right.objectId) return false;
   const sheet = (locator: string): string | undefined => {
@@ -114,6 +131,8 @@ function overlaps(left: CellSnapshot, right: CellSnapshot): boolean {
   const a = bounds(left);
   const b = bounds(right);
   // A malformed legacy locator cannot establish that a write on the same sheet is disjoint.
+  if (mode === 'covers')
+    return !!a && !!b && a.x <= b.x && a.y <= b.y && a.endX >= b.endX && a.endY >= b.endY;
   return !a || !b || (a.x <= b.endX && b.x <= a.endX && a.y <= b.endY && b.y <= a.endY);
 }
 
@@ -226,12 +245,12 @@ export class RecoveryCoordinator {
   async isBlocked(cells: CellSnapshot): Promise<boolean> {
     return this.locked(async () => {
       await this.load();
-      return this.records.some((record) => isUnresolved(record) && overlaps(record.before, cells));
+      return this.records.some((record) => blocksWrites(record) && overlaps(record.before, cells));
     });
   }
   private assertNoUnresolvedOverlap(before: CellSnapshot): void {
     const unresolved = this.records.find(
-      (record) => isUnresolved(record) && overlaps(record.before, before),
+      (record) => blocksWrites(record) && overlaps(record.before, before),
     );
     if (unresolved)
       throw new Error(
@@ -438,7 +457,22 @@ export class RecoveryCoordinator {
       record.afterHash =
         result.verification?.status === 'verified' ? result.verification.afterHash : undefined;
       record.message = result.verification?.message ?? result.error?.message;
+      if (record.state === 'uncertain' && result.ok && !result.recoveryPending)
+        record.settled = true;
       record.updatedAt = now();
+      if (record.state === 'applied' || record.settled) {
+        // The new write replaced the cells of earlier readback-only receipts: they are history now.
+        for (const earlier of this.records)
+          if (
+            earlier !== record &&
+            earlier.state === 'uncertain' &&
+            earlier.settled &&
+            overlaps(before, earlier.before, 'covers')
+          ) {
+            earlier.state = 'superseded';
+            earlier.updatedAt = now();
+          }
+      }
       if (record.state === 'applied' && parent) {
         const original = this.records.find((r) => r.id === parent.id);
         if (original) {
@@ -492,6 +526,9 @@ export class RecoveryCoordinator {
         ) {
           record.state = 'applied';
           record.afterHash = current.hash;
+        } else if (record.settled && !record.afterHash) {
+          // The host finished this write; only readback could not confirm it. Keep it non-blocking.
+          record.state = 'uncertain';
         } else {
           record.state = 'conflict';
           record.message = record.afterHash
@@ -503,6 +540,7 @@ export class RecoveryCoordinator {
         record.message =
           'The destination could not be read. Open the original worksheet and try again.';
       }
+      if (record.state !== 'uncertain') delete record.settled;
     }
   }
   list(): RecoverySummary[] {

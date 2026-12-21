@@ -123,4 +123,21 @@ describe('cellsMatchRequest reads back what Excel stores (CIMB T6)', () => {
     expect(cellsMatchRequest(snap(3, '=SUM(A1:A3)'), request('=sum(a1:a2)'))).toBe(false);
     expect(cellsMatchRequest(snap('x', '=CONCAT("A",B1)'), request('=concat("a",b1)'))).toBe(false);
   });
+  it('refuses numbers Excel changed: leading zeros, digits past 15, a large amount off by one', () => {
+    expect(cellsMatchRequest(snap(12345678), request('0012345678'))).toBe(false);
+    expect(cellsMatchRequest(snap(4111111111111111000), request('4111111111111111111'))).toBe(
+      false,
+    );
+    expect(cellsMatchRequest(snap(1_000_000_000_001), request('1000000000000'))).toBe(false);
+    expect(cellsMatchRequest(snap(1_000_000_000_000), request('1,000,000,000,000'))).toBe(true);
+  });
+  it('keeps spaces inside quoted sheet names and structured references', () => {
+    expect(cellsMatchRequest(snap(1, "='Q1 - SALES'!A1"), request("='q1 - sales'!a1"))).toBe(true);
+    expect(cellsMatchRequest(snap(1, "='Q1-SALES'!A1"), request("='Q1 - Sales'!A1"))).toBe(false);
+    expect(cellsMatchRequest(snap(1, "='A B'!A1"), request("='A  B'!A1"))).toBe(false);
+    expect(
+      cellsMatchRequest(snap(1, '=SUM(TABLE1[Q1-SALES])'), request('=sum(Table1[Q1 - Sales])')),
+    ).toBe(false);
+    expect(cellsMatchRequest(snap(1, "='IT''S'!A1+1"), request("='it''s'!a1 + 1"))).toBe(true);
+  });
 });
