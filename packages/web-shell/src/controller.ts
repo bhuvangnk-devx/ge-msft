@@ -1589,7 +1589,7 @@ export class PanelController {
         );
         return;
       }
-      case 'done':
+      case 'done': {
         // The model answered in prose instead of acting: its last reply is the whole answer (the
         // first reply already streamed into the bubble, so replace rather than append).
         if ('answerOnly' in ev && ev.answerOnly) {
@@ -1597,12 +1597,16 @@ export class PanelController {
           this.addStep('done', 'Answered');
           return;
         }
+        // The runtime marks a closing answer `incomplete` when the run changed nothing and did not
+        // complete (a failed or refused write, then the model's `done`). It explains; it is never
+        // a "Done" (CIMB T3: create-mail → no_mailbox, then "Done").
+        const incomplete = 'incomplete' in ev && ev.incomplete === true;
         // A read-only question ends with `done "<answer>"`: show the answer, not just a step.
         if ('message' in ev && ev.message) {
           // A change plan that ended with an answer and no write says so, so an answer can never
           // read as a change that was made (WS2, 2026-10-20).
           const note =
-            'unchanged' in ev && ev.unchanged
+            incomplete || ('unchanged' in ev && ev.unchanged)
               ? `\n\n${uiStrings(this.state.language ?? 'en').noChangeMade}`
               : '';
           const message = ev.message.replace(/\\n/g, '\n') + note;
@@ -1610,8 +1614,9 @@ export class PanelController {
             text: `${m.text}${m.text ? '\n\n' : ''}${message}`,
           }));
         }
-        this.addStep('done', 'Done');
+        this.addStep('done', incomplete ? 'Stopped: no change made' : 'Done');
         return;
+      }
       case 'exhausted':
         this.addStep('exhausted', `Stopped after ${ev.turns} turns`);
         return;
