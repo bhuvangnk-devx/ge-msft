@@ -882,6 +882,35 @@ describe('provenance warnings on write steps', () => {
   });
 });
 
+describe('a run that changed nothing never says Done (CIMB T3)', () => {
+  it('shows no Done step and adds the no-change note to the closing answer', async () => {
+    // CIMB logs 2026-11-30: create-mail → no_mailbox, then the model's `done`; the pane said "Done".
+    const assist = new FakeAssist();
+    assist.commandScript = [
+      ev({
+        type: 'write-result',
+        turn: 1,
+        changeId: 'm1',
+        result: {
+          ok: false,
+          changeId: asChangeId('m1'),
+          kind: 'create-mail',
+          error: { code: 'no_mailbox', message: 'Compose is unavailable on this host.' },
+        },
+      }),
+      ev({ type: 'done', turn: 2, answer: '', message: 'Draft created.', incomplete: true }),
+    ];
+    const c = new PanelController(assist, lister([]));
+    await c.runCommands('kirim email ke Budi');
+    const steps = c.getState().steps;
+    expect(steps.some((s) => s.kind === 'done' && s.text === 'Done')).toBe(false);
+    expect(steps.find((s) => s.kind === 'done')?.text).toBe('Stopped: no change made');
+    const reply = c.getState().messages.at(-1)?.text ?? '';
+    expect(reply).toContain('Draft created.');
+    expect(reply).toContain('No changes were made.');
+  });
+});
+
 describe('redactForDiagnostics', () => {
   it.each([
     // [input, what must never survive]

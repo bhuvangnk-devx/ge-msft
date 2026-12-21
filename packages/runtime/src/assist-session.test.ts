@@ -1663,6 +1663,25 @@ describe('AssistSession.runCommands — ADR-0005 Phase 2 (gated effect compositi
     }
   }
 
+  it("a failed write followed by the model's done never ends as a plain done (CIMB T3)", async () => {
+    // CIMB logs 2026-11-30: create-mail → no_mailbox, then `done`; the pane showed "Done".
+    const bridge = new RejectFirstBridge({
+      error: { code: 'no_mailbox', message: 'Compose is unavailable on this host.' },
+    });
+    const { fetch } = scriptedFetch([
+      '```cmd\nset A1 1\n```',
+      '```cmd\ndone "Draft created."\n```',
+    ]);
+    const client = new StreamAssistClient(tokens, cfg, fetch);
+    const session = new AssistSession(bridge, client, { unit, context: { docState: false } });
+
+    const events = await collectLoop(session.runCommands('write', { approvePlan: () => true }));
+    expect(session.executions.list().at(-1)?.status).not.toBe('completed');
+    const finals = events.filter((e) => e.type === 'done' && 'turn' in e);
+    expect(finals.length).toBeGreaterThan(0);
+    for (const e of finals) expect(e).toMatchObject({ incomplete: true });
+  });
+
   it('a clean failure recovered by a later different-kind write, then done, completes the task', async () => {
     const bridge = new RejectFirstBridge({});
     const { fetch } = scriptedFetch([
