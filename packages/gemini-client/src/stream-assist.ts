@@ -348,9 +348,11 @@ export class StreamAssistClient {
       yield {
         type: 'error',
         code: `http_${res.status}`,
+        // A JSON body that is not a readable Google error (cut off, or a proxy's own JSON) gets
+        // the bare status: its raw text can echo request content.
         message:
           summarizeGoogleError('streamAssist', res.status, detail) ||
-          detail.slice(0, 500) ||
+          (/^\s*[[{]/.test(detail) ? '' : detail.slice(0, 500)) ||
           `streamAssist failed (${res.status})`,
       };
       return;

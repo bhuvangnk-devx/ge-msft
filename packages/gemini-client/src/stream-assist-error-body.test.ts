@@ -106,4 +106,10 @@ describe('StreamAssistClient — Google error body in the error event (T1)', () 
     expect(ev.message).not.toContain('Rahasia');
     expect(keptByRedactor(ev.message)).toContain('context.file_parts[2]');
   });
+
+  it('gives only the status for JSON it cannot read, such as a cut-off body', async () => {
+    const cut = GOOGLE_400.slice(0, 60);
+    const ev = await firstError(cut);
+    expect(ev.message).toBe('streamAssist failed (400)');
+  });
 });
