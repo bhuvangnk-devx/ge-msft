@@ -80,7 +80,9 @@ describe('StreamAssistClient — Google error body in the error event (T1)', () 
   });
 
   it('reads a single error object as well as the array form', async () => {
-    const one = JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: SECRET } });
+    const one = JSON.stringify({
+      error: { code: 403, status: 'PERMISSION_DENIED', message: SECRET },
+    });
     const ev = await firstError(one, 403);
     expect(ev.code).toBe('http_403');
     expect(keptByRedactor(ev.message)).toContain('PERMISSION_DENIED');

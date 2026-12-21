@@ -19,6 +19,7 @@ import type {
   EngineDataStore,
   ResolvedGrounding,
 } from '@ge/gemini-client';
+import { summarizeGoogleError } from '@ge/gemini-client';
 import type { HostEvent } from '@ge/triggers';
 import {
   CHAT_CHANGED_NOTHING,
@@ -913,6 +914,26 @@ describe('redactForDiagnostics', () => {
     );
     expect(redactForDiagnostics('https://x.example/a failed (403): {"error":"x"}')).toBe(
       '[url] failed (403) […]',
+    );
+  });
+
+  it('keeps a summarised Google error whole (T1: was "[{ […]")', () => {
+    const body = JSON.stringify([
+      {
+        error: {
+          code: 400,
+          message: 'Invalid value at "query.text" Project Falcon',
+          status: 'INVALID_ARGUMENT',
+          details: [
+            { fieldViolations: [{ field: 'query.text', description: 'Project Falcon' }] },
+            { reason: 'SESSION_TURN_LIMIT_EXCEEDED' },
+          ],
+        },
+      },
+    ]);
+    expect(redactForDiagnostics(body)).toBe('[{ […]');
+    expect(redactForDiagnostics(summarizeGoogleError('streamAssist', 400, body) ?? '')).toBe(
+      'streamAssist failed (400) INVALID_ARGUMENT reason=SESSION_TURN_LIMIT_EXCEEDED field=query.text',
     );
   });
 

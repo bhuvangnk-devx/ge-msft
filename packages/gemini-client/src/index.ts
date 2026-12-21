@@ -7,6 +7,7 @@
 export * from './config.js';
 export * from './wif.js';
 export * from './stream-assist.js';
+export * from './google-error.js';
 export * from './agents.js';
 export * from './data-stores.js';
 export * from './session-context.js';

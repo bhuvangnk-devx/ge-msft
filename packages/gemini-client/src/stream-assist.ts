@@ -23,6 +23,7 @@ import { contentHash } from './hash.js';
 import { withRetry, defaultIsRetriable, HttpError, type RetryOptions } from './retry.js';
 import { ByteOffsetMapper, byteOffsetToCharIndex } from './byte-offset.js';
 import { contextValueToQueryPart, type QueryPart } from './session-context.js';
+import { summarizeGoogleError } from './google-error.js';
 import { defaultFetch } from './de-fetch.js';
 import { WifExchangeError } from './wif.js';
 import type { ResolvedGrounding } from './resolve-grounding.js';
@@ -347,7 +348,10 @@ export class StreamAssistClient {
       yield {
         type: 'error',
         code: `http_${res.status}`,
-        message: detail || `streamAssist failed (${res.status})`,
+        message:
+          summarizeGoogleError('streamAssist', res.status, detail) ||
+          detail.slice(0, 500) ||
+          `streamAssist failed (${res.status})`,
       };
       return;
     }
@@ -684,7 +688,8 @@ function agentId(cfg: GeminiClientConfig, skills: string[]): string {
 
 async function safeText(res: Response): Promise<string> {
   try {
-    return (await res.text()).slice(0, 500);
+    // Room for a full Google error body (details included); summarizeGoogleError reads it.
+    return (await res.text()).slice(0, 8000);
   } catch {
     return '';
   }
