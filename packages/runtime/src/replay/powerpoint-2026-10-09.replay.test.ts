@@ -246,6 +246,21 @@ describe('a confirmed change plan is not done before any write was tried', () =>
     expect(events.find((e) => e.type === 'done')).toMatchObject({ unchanged: true });
   });
 
+  it('a write that failed validation, then done, never completes the change plan (CIMB T3)', async () => {
+    // Live 2026-12-21, Excel on the web: the write was refused before Apply, the model sent
+    // `done`, and the pane showed "Done" and "Task completed. 0 changes applied".
+    const s = setup([
+      cmd('frobnicate "Summary Findings"'),
+      cmd('done "The summary slide has been added."'),
+    ]);
+    const events = await collect(s.session.runCommands(SUMMARY_PLAN, { approvePlan: () => true }));
+    expect(s.bridge.applied).toEqual([]);
+    expect(s.session.executions.list().at(-1)?.status).not.toBe('completed');
+    const done = events.filter((e) => e.type === 'done' && 'turn' in e);
+    expect(done.length).toBeGreaterThan(0);
+    for (const e of done) expect(e).toMatchObject({ incomplete: true });
+  });
+
   it('still refuses an answer batched with a read that ran (security review M2)', async () => {
     const s = setup([cmd('slides\ndone "Revenue is 4.2 bn."'), cmd('done "Revenue is 500."')]);
     const answer = SUMMARY_PLAN.replace('surface: powerpoint', 'surface: powerpoint\nchanges: no');
