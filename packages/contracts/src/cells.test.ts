@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { fillRange, shiftFormula } from './cells.js';
+import { cellsMatchRequest, fillRange, shiftFormula } from './cells.js';
+import type { CellSnapshot, CellValue } from './analysis.js';
+import { asChangeId } from './brand.js';
+import type { ActuationRequest } from './capability.js';
 
 describe('shiftFormula', () => {
   it('shifts relative references and keeps absolute ones', () => {
@@ -75,5 +78,49 @@ describe('fillRange', () => {
     expect(() => fillRange('A1:B2', '=XFD1')).toThrow(/off the worksheet/);
     // A `#REF!` already in the text does not hide one the fill would add.
     expect(() => fillRange('A1:B2', '=IF(XFD1=0,"#REF!",1)')).toThrow(/off the worksheet/);
+  });
+});
+
+describe('cellsMatchRequest reads back what Excel stores (CIMB T6)', () => {
+  const request = (value: string): ActuationRequest => ({
+    changeId: asChangeId('t6'),
+    surface: 'excel',
+    kind: 'write-cells',
+    params: { target: { range: 'Sheet1!D2' }, cells: [[value]] },
+  });
+  const snap = (value: CellValue, formula = '') =>
+    ({
+      surface: 'excel',
+      documentId: 'doc',
+      objectId: 'sheet-1',
+      locator: 'Sheet1!D2',
+      hash: `sha256:${'0'.repeat(64)}`,
+      capturedAt: '2026-12-21T00:00:00.000Z',
+      values: [[value]],
+      formulas: [[formula]],
+    }) satisfies CellSnapshot;
+  it.each([
+    ['10%', 0.1],
+    ['12.5%', 0.125],
+    ['1,000', 1000],
+    ['1,234.50', 1234.5],
+    ['25', 25],
+    [' 7 ', 7],
+    ['TRUE', true],
+  ])('accepts %j stored by Excel as %j', (typed, stored) => {
+    expect(cellsMatchRequest(snap(stored), request(typed))).toBe(true);
+  });
+  it('accepts a formula Excel stored in its own case and spacing', () => {
+    expect(cellsMatchRequest(snap(3, '=SUM(A1:A2)'), request('=sum( a1:a2 )'))).toBe(true);
+    expect(cellsMatchRequest(snap('ab', '=CONCAT("a ", B1)'), request('=concat("a ",b1)'))).toBe(
+      true,
+    );
+  });
+  it('still refuses a value or formula that differs', () => {
+    expect(cellsMatchRequest(snap(10), request('10%'))).toBe(false);
+    expect(cellsMatchRequest(snap(0.2), request('10%'))).toBe(false);
+    expect(cellsMatchRequest(snap('abc'), request('ABC'))).toBe(false);
+    expect(cellsMatchRequest(snap(3, '=SUM(A1:A3)'), request('=sum(a1:a2)'))).toBe(false);
+    expect(cellsMatchRequest(snap('x', '=CONCAT("A",B1)'), request('=concat("a",b1)'))).toBe(false);
   });
 });
