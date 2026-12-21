@@ -4,6 +4,23 @@ import {
   type ActuationResult,
 } from './capability.js';
 
+/**
+ * Messages a host bridge puts on a receipt only after the host finished the write (`ok`) and the
+ * readback alone failed. Receipts saved before `settled` existed are recognised by them.
+ */
+export const READBACK_MISMATCH_MESSAGE =
+  'The cells do not match the reviewed write or contain formula errors.';
+export const READBACK_FAILED_MESSAGE = 'The write landed, but readback could not complete.';
+export const SORT_READBACK_MISMATCH_MESSAGE =
+  'The rows changed in more than order, or the key is not in order.';
+export const SORT_READBACK_FAILED_MESSAGE = 'The sort landed, but readback could not complete.';
+export const READBACK_ONLY_MESSAGES: ReadonlySet<string> = new Set([
+  READBACK_MISMATCH_MESSAGE,
+  READBACK_FAILED_MESSAGE,
+  SORT_READBACK_MISMATCH_MESSAGE,
+  SORT_READBACK_FAILED_MESSAGE,
+]);
+
 /** Application truth is independent of whether a host supports verified readback. */
 export type ActuationOutcome = 'verified' | 'unverified' | 'uncertain' | 'rejected' | 'failed';
 

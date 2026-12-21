@@ -4,6 +4,10 @@ import {
   formulasForRequest,
   hasFormulaErrors,
   rangeForGrid,
+  READBACK_FAILED_MESSAGE,
+  READBACK_MISMATCH_MESSAGE,
+  SORT_READBACK_FAILED_MESSAGE,
+  SORT_READBACK_MISMATCH_MESSAGE,
   type ActuationRequest as CellRequest,
   type CellSnapshot,
 } from '@ge/contracts';
@@ -684,15 +688,13 @@ export class ExcelBridge implements DocBridge {
           status: ok ? 'verified' : 'mismatch',
           beforeHash: before.hash,
           afterHash: after.hash,
-          ...(ok
-            ? {}
-            : { message: 'The cells do not match the reviewed write or contain formula errors.' }),
+          ...(ok ? {} : { message: READBACK_MISMATCH_MESSAGE }),
         };
       } catch {
         verification = {
           status: 'unknown',
           beforeHash: before.hash,
-          message: 'The write landed, but readback could not complete.',
+          message: READBACK_FAILED_MESSAGE,
         };
       }
 
@@ -1022,15 +1024,13 @@ export class ExcelBridge implements DocBridge {
           status: ok ? 'verified' : 'mismatch',
           beforeHash: before.hash,
           afterHash: after.hash,
-          ...(ok
-            ? {}
-            : { message: 'The rows changed in more than order, or the key is not in order.' }),
+          ...(ok ? {} : { message: SORT_READBACK_MISMATCH_MESSAGE }),
         };
       } catch {
         verification = {
           status: 'unknown',
           beforeHash: before.hash,
-          message: 'The sort landed, but readback could not complete.',
+          message: SORT_READBACK_FAILED_MESSAGE,
         };
       }
       return {

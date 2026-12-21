@@ -4,6 +4,7 @@ import {
   CellSnapshotSchema,
   asChangeId,
   cellsMatchRequest,
+  READBACK_ONLY_MESSAGES,
   hasFormulaErrors,
   gridForRequest,
   rangeForGrid,
@@ -208,6 +209,15 @@ export class RecoveryCoordinator {
     const records = HistorySchema.parse(await this.bridge.recoveryStorage.load(this.owner));
     if (records.some((r) => r.owner !== this.owner))
       throw new Error('Recovery history belongs to a different identity.');
+    for (const record of records)
+      if (
+        record.state === 'uncertain' &&
+        record.settled === undefined &&
+        !record.afterHash &&
+        READBACK_ONLY_MESSAGES.has(record.message ?? '')
+      )
+        // Saved by a pane from before `settled`: the host finished this write, readback alone failed.
+        record.settled = true;
     this.records = records;
   }
   private async save(): Promise<void> {
