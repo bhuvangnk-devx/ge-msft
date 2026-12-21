@@ -911,6 +911,17 @@ describe('a run that changed nothing never says Done (CIMB T3)', () => {
   });
 });
 
+describe("an incomplete run qualifies the model's own prose (CIMB T3)", () => {
+  it('adds the no-change note even when the closing done has no message', async () => {
+    const assist = new FakeAssist();
+    assist.commandScript = [ev({ type: 'done', turn: 1, answer: '', incomplete: true })];
+    const c = new PanelController(assist, lister([]));
+    await c.runCommands('buat draft email');
+    expect(c.getState().messages.at(-1)?.text ?? '').toContain('No changes were made.');
+    expect(c.getState().steps.find((s) => s.kind === 'done')?.text).toBe('Stopped: no change made');
+  });
+});
+
 describe('redactForDiagnostics', () => {
   it.each([
     // [input, what must never survive]

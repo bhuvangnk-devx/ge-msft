@@ -1682,6 +1682,24 @@ describe('AssistSession.runCommands — ADR-0005 Phase 2 (gated effect compositi
     for (const e of finals) expect(e).toMatchObject({ incomplete: true });
   });
 
+  it("a wrong-target failure, then the model's done, is marked incomplete too (CIMB T3)", async () => {
+    // Security review: no_compose is a wrong-target code, so the task ends needs-user; its
+    // closing answer must still never read as a change that was made.
+    const bridge = new RejectFirstBridge({});
+    const { fetch } = scriptedFetch([
+      '```cmd\nset A1 1\n```',
+      '```cmd\ndone "Draft created."\n```',
+    ]);
+    const client = new StreamAssistClient(tokens, cfg, fetch);
+    const session = new AssistSession(bridge, client, { unit, context: { docState: false } });
+
+    const events = await collectLoop(session.runCommands('write', { approvePlan: () => true }));
+    expect(session.executions.list().at(-1)?.status).not.toBe('completed');
+    const finals = events.filter((e) => e.type === 'done' && 'turn' in e);
+    expect(finals.length).toBeGreaterThan(0);
+    for (const e of finals) expect(e).toMatchObject({ incomplete: true });
+  });
+
   it('a clean failure recovered by a later different-kind write, then done, completes the task', async () => {
     const bridge = new RejectFirstBridge({});
     const { fetch } = scriptedFetch([
