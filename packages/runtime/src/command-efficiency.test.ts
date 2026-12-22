@@ -792,7 +792,10 @@ describe('command efficiency acceptance: actual WASM and simulated Office/model'
     expect(f.landed).toHaveLength(
       ['mismatch', 'unknown', 'checkpoint-after'].includes(failure) ? 1 : 0,
     );
-    expect(f.session.executions.list().at(-1)?.status).toBe(cancelled ? 'cancelled' : 'incomplete');
+    // The user's own "no" ends the task cancelled, not failed (CIMB T10).
+    expect(f.session.executions.list().at(-1)?.status).toBe(
+      cancelled || failure === 'reject' ? 'cancelled' : 'incomplete',
+    );
     if (['mismatch', 'unknown'].includes(failure))
       expect(f.session.recovery.list()).toMatchObject([{ state: 'uncertain', canUndo: false }]);
     if (failure === 'checkpoint-after')

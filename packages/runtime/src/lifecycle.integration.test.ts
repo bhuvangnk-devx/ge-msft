@@ -248,7 +248,9 @@ describe('runtime lifecycle across real entry points', () => {
     async (program) => {
       const { hooks, triggers, session, bridge } = fixture();
       installRuntimeExtensions([completedEffectsExtension], { hooks, triggers });
-      const events = await collect(session.runCommandProgram(program, { approvePlan: () => false }));
+      const events = await collect(
+        session.runCommandProgram(program, { approvePlan: () => false }),
+      );
       expect(bridge.applied).toEqual([]);
       expect(session.executions.list()[0]).toMatchObject({ status: 'cancelled' });
       expect(events.filter((event) => event.type === 'error')).toEqual([]);
@@ -259,6 +261,17 @@ describe('runtime lifecycle across real entry points', () => {
     const { hooks, triggers, session, bridge } = fixture();
     installRuntimeExtensions([completedEffectsExtension], { hooks, triggers });
     await collect(session.runCommandProgram('set A1 42')).catch(() => undefined);
+    expect(bridge.applied).toEqual([]);
+    expect(session.executions.list()[0]).toMatchObject({ status: 'blocked' });
+  });
+
+  it('a direct run whose approval step crashes stays a failure, not a silent cancel', async () => {
+    const { hooks, triggers, session, bridge } = fixture();
+    installRuntimeExtensions([completedEffectsExtension], { hooks, triggers });
+    const approvePlan = () => {
+      throw new Error('approval card crashed');
+    };
+    await collect(session.runCommandProgram('set A1 42', { approvePlan })).catch(() => undefined);
     expect(bridge.applied).toEqual([]);
     expect(session.executions.list()[0]).toMatchObject({ status: 'blocked' });
   });

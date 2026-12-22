@@ -2431,7 +2431,11 @@ export class AssistSession {
     )
       plan.done = true;
 
-    if (plan.finishVerified) {
+    // The user's own "no" is an answer, not a failure: when it is the only error, the task ends
+    // cancelled below. Any other error next to it still leaves the task incomplete (CIMB T10).
+    const declined = plan.rejected === true && plan.results.every(isDeclineOrSuccess);
+
+    if (plan.finishVerified && !declined) {
       const errors = plan.results.some(
         (result) =>
           result !== null &&
@@ -2475,6 +2479,7 @@ export class AssistSession {
     // (or a direct program) must not claim success while its results still contain errors.
     if (
       this.task &&
+      !declined &&
       (plan.done || this.task.mode === 'program') &&
       plan.results.some(
         (result) =>
@@ -3390,6 +3395,8 @@ export class AssistSession {
       return await approve(snapshot(effects) as PlanEffect[]);
     } catch (err) {
       console.warn('[assist] approvePlan threw; failing closed (plan blocked)', err);
+      // The user did not answer, so the task must not end as if they had said no.
+      if (this.task) this.task.status = 'incomplete';
       return false;
     }
   }
@@ -5177,6 +5184,18 @@ function doneMessage(event: unknown): string | undefined {
   if (event === null || typeof event !== 'object' || !('message' in event)) return undefined;
   const message = (event as { message: unknown }).message;
   return typeof message === 'string' && message.trim() ? message : undefined;
+}
+
+/** True for a result with no error, or whose error is the user's own refusal of the change. */
+function isDeclineOrSuccess(result: unknown): boolean {
+  if (result === null || typeof result !== 'object' || !('error' in result)) return true;
+  const error = result.error;
+  if (error == null) return true;
+  return (
+    typeof error === 'object' &&
+    'code' in error &&
+    (error.code === 'plan_unapproved' || error.code === 'unapproved')
+  );
 }
 
 function isHostRefusal(result: unknown): result is ActuationResult {
