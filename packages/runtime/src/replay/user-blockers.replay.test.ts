@@ -401,8 +401,8 @@ describe('a task that only keeps reading stops before the turn cap (CIMB T9)', (
     const bodies = (
       fetch as unknown as { mock: { calls: Array<[unknown, RequestInit]> } }
     ).mock.calls.map(([, init]) => String(init.body));
-    expect(bodies[4]).not.toContain('only read so far');
-    expect(bodies[5]).toContain('only read so far');
+    expect(bodies[4]).not.toContain('has only read so far');
+    expect(bodies[5]).toContain('has only read so far');
   });
 
   it('lets a long read that ends in a write finish', async () => {

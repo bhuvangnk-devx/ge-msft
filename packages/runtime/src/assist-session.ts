@@ -204,6 +204,15 @@ const MAX_SAME_PROGRAM = 3;
  */
 const STALE_TURN_NUDGE =
   'Nothing new was learned this turn. If this cannot be done with the listed commands, answer now: done "<one plain sentence: what cannot be done yet and what you can do instead>".';
+/**
+ * Read-only turns in a row before the model is told to write or answer, and before the task stops.
+ * The repeat rules above miss a model that reads something different every turn (CIMB T9: 9 turns,
+ * 38 reads, no write). The gap between the two lets a long document read still finish.
+ */
+const READ_ONLY_TURNS_NUDGE = 5;
+const MAX_READ_ONLY_TURNS = 8;
+const READ_ONLY_NUDGE =
+  'This task has only read so far, for several turns in a row. Use what you have: send the write now, or finish with done "<the answer, or one plain sentence on what is missing>".';
 /** Per-turn ceilings so an injected mega-block can't fan out into unbounded host work (ADR-0004). */
 const DEFAULT_MAX_COMMANDS_PER_TURN = 32;
 /**
@@ -1822,6 +1831,7 @@ export class AssistSession {
     const repeatedPrograms = new Map<string, number>();
     const seenLines = new Set<string>();
     let staleTurns = 0;
+    let readOnlyTurns = 0;
     let lastTurn = 0;
 
     for (let turn = 1; turn <= maxTurns || pendingNoFenceReprompt; turn++) {
@@ -1897,6 +1907,7 @@ export class AssistSession {
       ranProgram = true;
 
       const effectsBefore = this.task?.effects.length ?? 0;
+      const sharesBefore = this.shareCountThisTask;
       const { results, done, stopped, message, failed, repair } = yield* this.executeProgramTurn(
         entries,
         turn,
@@ -1997,6 +2008,16 @@ export class AssistSession {
         };
         return;
       }
+
+      // A write, a withheld write (`repair`) or a share is an attempt to act: the count starts again.
+      const acted = wroteNow || repair || this.shareCountThisTask > sharesBefore;
+      readOnlyTurns = acted ? 0 : readOnlyTurns + 1;
+      if (readOnlyTurns >= MAX_READ_ONLY_TURNS) {
+        yield { type: 'needs-user', turn, blocker: { cause: 'no_progress' } };
+        return;
+      }
+      if (readOnlyTurns === READ_ONLY_TURNS_NUDGE)
+        results.push(advisory({ note: READ_ONLY_NUDGE }));
 
       // Feed all outcomes back as a ```result block + a fresh <doc_state> for the next turn.
       this.commandContext.record({ program: turnText, results }, this.task?.metrics);
