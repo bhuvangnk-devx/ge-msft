@@ -1700,6 +1700,26 @@ describe('AssistSession.runCommands — ADR-0005 Phase 2 (gated effect compositi
     for (const e of finals) expect(e).toMatchObject({ incomplete: true });
   });
 
+  // New finding N1: the PowerPoint bridge refuses a font change on a line before it writes
+  // (`target_conflict` + `no_text`), and the failure card then sat under the right explanation.
+  it.each([
+    ['no_text', 'needs-user'],
+    ['shape_gone', 'incomplete'],
+  ] as const)('target_conflict with reason %s, then done, ends %s (N1)', async (reason, status) => {
+    const bridge = new RejectFirstBridge({
+      error: { code: 'target_conflict', message: 'refused before the write', reason },
+    });
+    const { fetch } = scriptedFetch([
+      '```cmd\nset A1 1\n```',
+      '```cmd\ndone "This line has no text."\n```',
+    ]);
+    const client = new StreamAssistClient(tokens, cfg, fetch);
+    const session = new AssistSession(bridge, client, { unit, context: { docState: false } });
+
+    await collectLoop(session.runCommands('write', { approvePlan: () => true }));
+    expect(session.executions.list().at(-1)?.status).toBe(status);
+  });
+
   it('a clean failure recovered by a later different-kind write, then done, completes the task', async () => {
     const bridge = new RejectFirstBridge({});
     const { fetch } = scriptedFetch([

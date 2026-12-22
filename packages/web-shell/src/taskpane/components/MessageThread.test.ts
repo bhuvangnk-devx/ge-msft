@@ -425,6 +425,53 @@ describe('MessageThread', () => {
     expect(container.querySelector('.error-card')?.textContent).toMatch(id);
   });
 
+  it('says a shape has no text, in English and Bahasa (N1)', () => {
+    const failed: ChatMessage[] = [
+      { id: 'a-1', role: 'assistant', text: '', error: 'raw host detail', errorCode: 'no_text' },
+    ];
+    render(failed);
+    expect(container.querySelector('.error-card')?.textContent).toMatch(/has no text/i);
+    act(() => root.unmount());
+    container.remove();
+    render(failed, { language: 'id' });
+    expect(container.querySelector('.error-card')?.textContent).toMatch(/tidak memiliki teks/i);
+  });
+
+  it('shows the hidden-commands and cancelled notes in Bahasa in a Bahasa chat (N3)', () => {
+    render(
+      [
+        { id: 'a1', role: 'assistant', text: '```cmd\nset B2 100\n```' },
+        { id: 'a2', role: 'assistant', text: 'sebagian', cancelled: true },
+      ],
+      { language: 'id' },
+    );
+    expect(container.querySelector('.cmd-hidden-note')?.textContent).toMatch(/perintah/);
+    expect(container.textContent).not.toContain('sent to the add-in');
+    expect(container.textContent).toContain('Dibatalkan.');
+    expect(container.textContent).not.toContain('Cancelled.');
+  });
+
+  it('says a stopped task is partly done when a change landed (N4)', () => {
+    const partly: ChatMessage[] = [
+      {
+        id: 'a-1',
+        role: 'assistant',
+        text: '',
+        error: 'x',
+        changes: [{ changeId: 'c1', label: 'Cells F2:F7' }],
+      } as ChatMessage,
+    ];
+    render(partly);
+    const title = (): string | null | undefined =>
+      container.querySelector('.error-card-title')?.textContent;
+    expect(title()).toBe('Only part of this was done');
+    expect(container.querySelector('.error-card')?.textContent).toContain('1 change was made');
+    act(() => root.unmount());
+    container.remove();
+    render(partly, { language: 'id' });
+    expect(title()).toBe('Baru sebagian yang selesai');
+  });
+
   it('keeps the general message for a code it does not know (T2)', () => {
     render([{ id: 'a-1', role: 'assistant', text: '', error: 'x', errorCode: 'something_new' }]);
     expect(container.querySelector('.error-card')?.textContent).toBe("That didn't finish");

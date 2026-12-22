@@ -878,7 +878,47 @@ describe('provenance warnings on write steps', () => {
 
   it('still warns when a host that can store it failed to, or the write was unattributed', async () => {
     expect(await writeStep({ provenanceDropped: true })).toContain('⚠ provenance not recorded');
-    expect(await writeStep({ provenanceMissing: true })).toContain('⚠ unattributed');
+    const typed = await writeStep({ provenanceMissing: true });
+    expect(typed).toContain('no AI source recorded');
+    expect(typed).not.toMatch(/unattributed|provenance/);
+  });
+});
+
+describe('a shape with no text gets its own failure message (N1)', () => {
+  const run = async (
+    results: Partial<ActuationResult>[],
+    code = 'incomplete',
+  ): Promise<string | undefined> => {
+    const assist = new FakeAssist();
+    assist.commandScript = [
+      ...results.map((result, i) =>
+        ev({
+          type: 'write-result',
+          turn: 1,
+          changeId: `w${i}`,
+          result: { ok: false, changeId: asChangeId(`w${i}`), kind: 'format-shape', ...result },
+        }),
+      ),
+      ev({ type: 'error', code, message: 'The task did not complete.' }),
+    ];
+    const c = new PanelController(assist, lister([]));
+    await c.runCommands('make the divider text bigger');
+    return c.getState().messages.at(-1)?.errorCode;
+  };
+  const noText: Partial<ActuationResult> = {
+    error: { code: 'target_conflict', reason: 'no_text', message: 'This shape has no text.' },
+  };
+
+  it('names the cause when every write was refused for it', async () => {
+    expect(await run([noText])).toBe('no_text');
+  });
+
+  it('keeps the original code when a write landed, failed otherwise or may have landed', async () => {
+    expect(await run([noText, { ok: true }])).toBe('incomplete');
+    expect(
+      await run([noText, { error: { code: 'target_conflict', message: 'The shape changed.' } }]),
+    ).toBe('incomplete');
+    expect(await run([noText], 'outcome_unknown')).toBe('outcome_unknown');
   });
 });
 
@@ -1583,8 +1623,8 @@ describe('PanelController — command loop (ADR-0004 human-in-the-loop)', () => 
     await c.runCommands('share without provenance');
 
     const step = c.getState().steps.at(-1);
-    expect(step?.text).toContain('⚠ unattributed — no provenance');
-    expect(step?.artifact?.meta).toContain('⚠ unattributed');
+    expect(step?.text).toContain('no AI source recorded');
+    expect(step?.artifact?.meta).toContain('no AI source recorded');
   });
 
   it('records an approved share on the audit ledger (state.shares), stamped with turn provenance', async () => {
