@@ -1835,9 +1835,7 @@ async function appendSlide(
   | { error: string; removed?: true }
 > {
   const slides = ctx.presentation.slides;
-  slides.load('items/id');
-  await ctx.sync();
-  const existingIds = new Set(slides.items.map((item) => item.id));
+  const existingIds = new Set(await readSettledSlideIds(ctx));
   const layoutId = await findLayoutId(ctx, existingIds.size, layoutTypes);
   slides.add(layoutId ? { layoutId } : undefined);
   await ctx.sync();
@@ -1897,6 +1895,29 @@ async function appendSlide(
     }
     await new Promise((resolve) => setTimeout(resolve, NEW_SLIDE_SETTLE_POLL_MS));
   }
+}
+
+/**
+ * The deck's slide ids, read once no slide has a temporary id any more. PowerPoint for the web
+ * gives a slide added moments ago a temporary id and swaps it about 1.5 s later (live 2026-12-22).
+ * A swap after our own add looks like a second new slide, so the add was reported as a deck change
+ * that never happened. After the limit the ids are returned as they are: the later checks still
+ * fail closed.
+ */
+async function readSettledSlideIds(ctx: PowerPoint.RequestContext): Promise<string[]> {
+  for (let attempt = 0; ; attempt++) {
+    const slides = ctx.presentation.slides;
+    slides.load('items/id');
+    await ctx.sync();
+    const ids = slides.items.map((item) => item.id);
+    if (attempt >= NEW_SLIDE_SETTLE_ATTEMPTS || !ids.some(isTemporarySlideId)) return ids;
+    await new Promise((resolve) => setTimeout(resolve, NEW_SLIDE_SETTLE_POLL_MS));
+  }
+}
+
+/** Slide ids in a file are 256 to 2147483647 (`id#creationId`); the web's temporary ids are above. */
+function isTemporarySlideId(id: string): boolean {
+  return Number(id.split('#')[0]) > 2147483647;
 }
 
 /**
