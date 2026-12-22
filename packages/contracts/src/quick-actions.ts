@@ -275,24 +275,6 @@ export const SURFACE_ACTIONS: QuickAction[] = [
 
   // ── Excel ────────────────────────────────────────────────────────────────────
   surfaceAction({
-    // READ-ONLY BY CONTRACT: `intent: 'ask'` → `output: 'chat'` → routes to `send`, never a cell
-    // write. So the `=GE.ASK("…")` text is only the model-facing task, and `fillPrompt`'s naked
-    // (unescaped) substitution into the formula string is safe. If a formula-shaped prompt ever gains
-    // a WRITE path, add a formula-slot encoder (escape `"`, reject newlines) first (security review H).
-    id: 'ge-ask',
-    label: 'Suggest a GE.ASK formula',
-    surfaces: ['excel'],
-    intent: 'ask',
-    scope: { kind: 'range' },
-    prompt: '=GE.ASK("{{question}}", {{range}})',
-    ground: ['this'],
-    contextMenu: false,
-    parameters: [
-      { name: 'question', label: 'Question', hint: 'e.g. which region grew fastest?' },
-      { name: 'range', label: 'Cell range', hint: 'e.g. A1:D20' },
-    ],
-  }),
-  surfaceAction({
     id: 'summarize-range',
     label: 'Summarize this range',
     surfaces: ['excel'],

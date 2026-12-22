@@ -179,7 +179,7 @@ Start with the current document. Attach the sources that matter. Choose a task o
 | Control | What it does |
 | --- | --- |
 | Context chips | Attach, remove, and locate host content without opening a dialog. The controller owns the attachment state. |
-| Action library | Search 47 actions across six surfaces. Filter by Ask, Review, or Change; pin the ones you use. Only supported actions appear. |
+| Action library | Search 46 actions across six surfaces. Filter by Ask, Review, or Change; pin the ones you use. Only supported actions appear. |
 | Task intent and scope | Choose what to do and where to do it. Slash commands remain available. |
 | Request sources | Pick connected data stores by name. Their resource IDs become structured Gemini grounding for this request. |
 | Response controls | Request a comparison table, decision brief, checklist, or concise bullets; choose a writing style. |

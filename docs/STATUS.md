@@ -218,7 +218,7 @@ The human-facing layer over the capability stack, and how the grammar reaches th
   (must render exact per-verb usage), `de_stub.read_response` ⇄ the `gemini-client` streamAssist
   reader. The TypeScript side is authoritative; parity is tracked, not yet build-enforced.
 - **Quick actions — built + tested.** The prebuilt-button catalog (`QUICK_ACTIONS` /
-  `QuickActionSchema`, 47 actions) lives in `@ge/contracts`, **closure-filtered per surface**
+  `QuickActionSchema`, 46 actions) lives in `@ge/contracts`, **closure-filtered per surface**
   (`quickActionsForSurface`). The `QuickActionBar` renders them; a `chat` action routes to `send`, a
   `write`/`annotation` action to the `runCommands` gate (`quick-action-seed` builds the `@`-grounded
   seed). **Typed parameters (H):** an action whose prompt carries `{{name}}` slots declares them as
@@ -287,7 +287,7 @@ See `MICROSOFT-ADDIN-CAPABILITIES.md` for the Microsoft 365 add-in surface we bu
 
 The task pane now exposes context chips above the conversation, a searchable and pinnable action
 library, explicit intent controls, request-scoped data-store chips, response format/style controls,
-and editable answer follow-ups. Twelve outcome workflows extend the catalog to 47 actions, filtered
+and editable answer follow-ups. Twelve outcome workflows extend the catalog to 46 actions, filtered
 by each host's capability manifest. Plan review shows change/target counts alongside exact commands.
 
 Request source selections reach `ResolvedGrounding.dataStoreSpecs`; display labels are never used as

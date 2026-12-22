@@ -77,6 +77,11 @@ const BORDER_EDGES = [
   'InsideVertical',
 ] as const;
 
+/** Whether a formula calls GE.ASK, ignoring any mention inside a text literal. */
+function usesGeAsk(cell: string): boolean {
+  return cell.startsWith('=') && /\bGE\.ASK\s*\(/i.test(cell.replace(/"(?:[^"]|"")*"/g, '""'));
+}
+
 /**
  * The Excel `DocBridge`. The ONLY place Office.js (`Excel.run`) is touched. Reads via the
  * native object model (selected range, used range) and maps the grid to a native table block;
@@ -702,6 +707,19 @@ export class ExcelBridge implements DocBridge {
         error: {
           code: 'unsafe_formula',
           message: `Refusing to evaluate ${grid.rejected.length} formula(s) flagged as unsafe (web/data/DDE/external reference).`,
+        },
+      };
+    }
+    // GE.ASK is not registered as a worksheet function (CIMB T13): Excel would show #NAME?.
+    if (formulaCells.some((row) => row.some((cell) => cell !== null && usesGeAsk(cell)))) {
+      return {
+        ok: false,
+        changeId: req.changeId,
+        kind: req.kind,
+        error: {
+          code: 'function_unavailable',
+          message:
+            'GE.ASK is not available as a formula in this workbook, so the cells would show #NAME?. Nothing was written. Work out the results yourself and write them as plain values, and tell the user that GE.ASK is not available.',
         },
       };
     }
