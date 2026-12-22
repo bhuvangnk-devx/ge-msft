@@ -1217,6 +1217,47 @@ describe('PanelController — ask / stream', () => {
     expect(c.getState().messages[1]?.error).toBe('boom');
   });
 
+  it('keeps the failure code on the message on every route, so the card can name the failure (T2)', async () => {
+    const failure: SseEvent[] = [
+      { type: 'error', code: 'http_503', message: 'boom' },
+      { type: 'done' },
+    ];
+    const chat = new FakeAssist();
+    chat.script = failure;
+    const chatPane = new PanelController(chat, lister([]));
+    await chatPane.send('hi');
+    expect(chatPane.getState().messages.at(-1)).toMatchObject({
+      error: 'boom',
+      errorCode: 'http_503',
+    });
+
+    const command = new FakeAssist();
+    vi.spyOn(command, 'runCommands').mockImplementation(async function* () {
+      yield* failure;
+    } as never);
+    const commandPane = new PanelController(command, lister([]));
+    await commandPane.runCommands('do it');
+    expect(commandPane.getState().messages.at(-1)).toMatchObject({
+      error: 'boom',
+      errorCode: 'http_503',
+    });
+
+    const planner = new FakeAssist();
+    planner.planned = {
+      plan: null,
+      errors: ['boom'],
+      needsClarification: false,
+      failure: { message: 'boom', code: 'http_503' },
+    };
+    const plannerPane = new PanelController(planner, lister([]));
+    await plannerPane.proposePlan('do it', undefined);
+    await tick();
+    expect(plannerPane.getState().messages.at(-1)).toMatchObject({
+      error: 'boom',
+      errorCode: 'http_503',
+    });
+  });
+
   it('cancel() aborts an in-flight turn: message marked cancelled (not error), busy clears', async () => {
     const assist = new FakeAssist();
     assist.script = [{ type: 'token', text: 'partial' }, { type: 'done' }];

@@ -399,6 +399,37 @@ describe('MessageThread', () => {
     expect(container.textContent).not.toContain('GeneralException');
   });
 
+  // CIMB T2: every failure showed the same "Sorry" title, so users could not tell a sign-in problem
+  // from a slow service or a change that may have landed.
+  it.each([
+    ['outcome_unknown', /check the document/i, /periksa dokumen/i],
+    ['verification_incomplete', /check the document/i, /periksa dokumen/i],
+    ['auth_exchange', /sign in/i, /masuk/i],
+    ['http_401', /sign in/i, /masuk/i],
+    ['timeout', /not respond/i, /tidak merespons/i],
+    ['network', /not respond/i, /tidak merespons/i],
+    ['http_503', /not respond/i, /tidak merespons/i],
+    ['command_context_budget', /too large/i, /terlalu besar/i],
+    ['http_400', /not accept/i, /tidak menerima/i],
+  ])('says what kind of failure %s is, in English and Bahasa (T2)', (errorCode, en, id) => {
+    const failed: ChatMessage[] = [
+      { id: 'a-1', role: 'assistant', text: '', error: 'raw host detail', errorCode },
+    ];
+    render(failed);
+    expect(container.querySelector('.error-card')?.textContent).toMatch(en);
+    expect(container.textContent).not.toContain('raw host detail');
+    expect(container.textContent).not.toContain(errorCode);
+    act(() => root.unmount());
+    container.remove();
+    render(failed, { language: 'id' });
+    expect(container.querySelector('.error-card')?.textContent).toMatch(id);
+  });
+
+  it('keeps the general message for a code it does not know (T2)', () => {
+    render([{ id: 'a-1', role: 'assistant', text: '', error: 'x', errorCode: 'something_new' }]);
+    expect(container.querySelector('.error-card')?.textContent).toBe("That didn't finish");
+  });
+
   it('says a policy block plainly and in the conversation language, without Try again', () => {
     render(
       [{ id: 'a-1', role: 'assistant', text: '', error: 'modelArmor jailbreak', blocked: true }],
