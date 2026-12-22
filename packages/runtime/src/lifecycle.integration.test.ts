@@ -241,6 +241,28 @@ describe('runtime lifecycle across real entry points', () => {
     expect(bridge.applied[0]?.params.cells).toEqual([['42']]);
   });
 
+  // CIMB T10 (client rows 11, 64): Cancel on a direct run showed "The task did not complete all its
+  // operations. No changes were applied." and sent an error report.
+  it.each(['set A1 42', 'read A1:B2\nset A1 42', 'set A1 42\nfinish when=verified'])(
+    'a direct run the user declines ends cancelled, not failed: %j',
+    async (program) => {
+      const { hooks, triggers, session, bridge } = fixture();
+      installRuntimeExtensions([completedEffectsExtension], { hooks, triggers });
+      const events = await collect(session.runCommandProgram(program, { approvePlan: () => false }));
+      expect(bridge.applied).toEqual([]);
+      expect(session.executions.list()[0]).toMatchObject({ status: 'cancelled' });
+      expect(events.filter((event) => event.type === 'error')).toEqual([]);
+    },
+  );
+
+  it('a direct run with no approver stays a failure', async () => {
+    const { hooks, triggers, session, bridge } = fixture();
+    installRuntimeExtensions([completedEffectsExtension], { hooks, triggers });
+    await collect(session.runCommandProgram('set A1 42')).catch(() => undefined);
+    expect(bridge.applied).toEqual([]);
+    expect(session.executions.list()[0]).toMatchObject({ status: 'blocked' });
+  });
+
   it('records landed effects even when post-write hooks and triggers throw', async () => {
     const { hooks, triggers, session, bridge } = fixture();
     hooks.register({
