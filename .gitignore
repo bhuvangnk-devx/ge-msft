@@ -42,3 +42,7 @@ deploy/cloudrun/public/
 
 # Live scenario reports (contain Gemini transcripts)
 scenarios/.results/
+
+# Exported CIMB error reports (contain client prompts and user names)
+*[Ee]rror [Ll]ogs*.json
+*[Pp]roblem [Rr]eports*.xlsx
