@@ -240,6 +240,8 @@ export interface ChatMessage {
   note?: string;
   sources?: SourceRef[];
   error?: string;
+  /** The stable code of `error`; the card uses it to name the kind of failure. */
+  errorCode?: string;
   /** The turn was cancelled by the user mid-stream (distinct from a stream `error`). */
   cancelled?: boolean;
   /** What this request changed in the document, for the result card (command answers only). */
@@ -1114,7 +1116,11 @@ export class PanelController {
             break;
           case 'error':
             failed = true;
-            this.patchMessage(reply.id, () => ({ error: ev.message, activity: undefined }));
+            this.patchMessage(reply.id, () => ({
+              error: ev.message,
+              errorCode: ev.code,
+              activity: undefined,
+            }));
             this.logError('panel', ev.message, ev.code ? { code: ev.code } : {});
             break;
           default:
@@ -1203,7 +1209,7 @@ export class PanelController {
       pendingPlanClarification: undefined,
     });
     let continuation: 'commands' | 'ask' | undefined;
-    let failed: { message: string; blocked?: boolean } | undefined;
+    let failed: { message: string; code?: string; blocked?: boolean } | undefined;
     try {
       controller.signal.throwIfAborted();
       const { plan, needsClarification, failure } = await this.session.plan(t, {
@@ -1286,11 +1292,12 @@ export class PanelController {
       if (controller.signal.aborted) {
         this.patchMessage(planning.id, () => ({ streaming: false, cancelled: true }));
       } else if (failed) {
-        const { message, blocked } = failed;
+        const { message, code, blocked } = failed;
         this.patchMessage(planning.id, () => ({
           streaming: false,
           activity: undefined,
           error: message,
+          ...(code ? { errorCode: code } : {}),
           ...(blocked ? { blocked: true } : {}),
         }));
       } else {
@@ -1505,7 +1512,11 @@ export class PanelController {
       case 'error':
         // `SseEvent` error (stream-level): the CommandLoopEvent union has no `error` variant, so
         // this narrows to the SSE shape with `code`/`message`.
-        this.patchMessage(replyId, () => ({ error: ev.message, activity: undefined }));
+        this.patchMessage(replyId, () => ({
+          error: ev.message,
+          errorCode: ev.code,
+          activity: undefined,
+        }));
         this.logError('panel', ev.message, { code: ev.code });
         this.addStep('error', ev.message);
         return;

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ChatMessage, ResultChange } from '../../controller.js';
 import { uiStrings, type UiLanguage } from '../../ui-language.js';
+import { failureKind } from '../../failure-kind.js';
 import {
   ALL_VERBS,
   CONFIRMED_PLAN_OPEN,
@@ -983,6 +984,7 @@ function Message({
         {message.error && (
           <ErrorCard
             blocked={message.blocked === true}
+            code={message.errorCode}
             made={message.changes?.filter((c) => !c.undone).length ?? 0}
             language={language}
             onRetry={onRetry}
@@ -1152,24 +1154,29 @@ function ResultCard({
  */
 function ErrorCard({
   blocked,
+  code,
   made,
   language,
   onRetry,
 }: {
   blocked: boolean;
+  code?: string;
   made: number;
   language: UiLanguage;
   onRetry?: () => void;
 }): JSX.Element {
   const t = uiStrings(language);
+  const kind = failureKind(code);
+  const text = blocked
+    ? { title: t.blockedTitle, body: t.blockedBody }
+    : kind
+      ? t.failure[kind]
+      : undefined;
   return (
     <div className="error-card" role="alert">
-      <div className="error-card-title">{blocked ? t.blockedTitle : t.failedTitle}</div>
-      {blocked ? (
-        <div className="error-card-body">{t.blockedBody}</div>
-      ) : made > 0 ? (
-        <div className="error-card-body">{t.failedPartial(made)}</div>
-      ) : null}
+      <div className="error-card-title">{text?.title ?? t.failedTitle}</div>
+      {text ? <div className="error-card-body">{text.body}</div> : null}
+      {!blocked && made > 0 ? <div className="error-card-body">{t.failedPartial(made)}</div> : null}
       {!blocked && onRetry ? (
         <button type="button" className="btn sm pr error-card-retry" onClick={onRetry}>
           {t.tryAgain}

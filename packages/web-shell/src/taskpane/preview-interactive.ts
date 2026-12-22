@@ -107,6 +107,17 @@ async function* streamScripted(
   }
 }
 
+/**
+ * Type "fail" (or "gagal") in the demo to see how a failed request looks. Add a code
+ * ("fail http_503") to see the card for that kind of failure.
+ */
+function demoFailure(text: string): { code: string; message: string } | undefined {
+  const match = /\b(?:fail|gagal)\b(?:\s+(\w+))?/i.exec(text);
+  return match
+    ? { code: match[1] ?? 'demo', message: 'Demo failure (PowerPoint: GeneralException)' }
+    : undefined;
+}
+
 /** A real controller over an explicitly scripted session. No credentials, network, or Office writes. */
 export function makeDemoController(
   surface: Surface,
@@ -138,14 +149,10 @@ export function makeDemoController(
     attachRef: async () => undefined,
     detach: () => undefined,
     async *ask(query, opts) {
-      // Type "fail" (or "gagal") to see how a failed answer looks.
-      if (/\b(?:fail|gagal)\b/i.test(query)) {
+      const failure = demoFailure(query);
+      if (failure) {
         yield { type: 'activity', text: `Reading ${sample.title}…` };
-        yield {
-          type: 'error',
-          code: 'demo',
-          message: 'Demo failure (PowerPoint: GeneralException)',
-        };
+        yield { type: 'error', ...failure };
         return;
       }
       yield* streamScripted(sample.answer, pace, opts?.signal, `Reading ${sample.title}…`);
@@ -205,6 +212,8 @@ export function makeDemoController(
       yield { type: 'done' };
     },
     async plan(task) {
+      const failure = demoFailure(task);
+      if (failure) return { plan: null, errors: [], needsClarification: false, failure };
       const intent =
         commandPaletteFor(surface).verbs.find((verb) =>
           ['rewrite', 'draft', 'notes'].includes(verb.intent),

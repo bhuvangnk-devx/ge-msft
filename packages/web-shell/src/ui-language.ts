@@ -31,6 +31,28 @@ const STRINGS = {
       made === 1
         ? '1 change was made before it stopped.'
         : `${made} changes were made before it stopped.`,
+    failure: {
+      uncertain: {
+        title: 'The change could not be confirmed',
+        body: 'Check the document before you try again. Some changes may already be there.',
+      },
+      auth: {
+        title: 'You could not be signed in',
+        body: 'Close this pane and open it again to sign in. If it happens again, ask your IT team to check your access.',
+      },
+      tooLarge: {
+        title: 'This request is too large',
+        body: 'Select a smaller part of the document, or ask for less at a time.',
+      },
+      noResponse: {
+        title: 'The AI service did not respond',
+        body: 'Wait a moment, then try again.',
+      },
+      notAccepted: {
+        title: 'The AI service did not accept this request',
+        body: 'Start a new chat, then ask again.',
+      },
+    },
     tryAgain: 'Try again',
     reportSent: (id: string) => `Reported to support · ${id}`,
     reportNotSent: 'Could not send the error report. Use Copy diagnostics in Activity.',
@@ -83,6 +105,28 @@ const STRINGS = {
     undoGone: 'Urungkan tidak tersedia lagi untuk perubahan ini.',
     failedTitle: 'Maaf, belum berhasil',
     failedPartial: (made: number) => `${made} perubahan sudah dibuat sebelum berhenti.`,
+    failure: {
+      uncertain: {
+        title: 'Perubahan belum bisa dipastikan',
+        body: 'Periksa dokumen sebelum mencoba lagi. Sebagian perubahan mungkin sudah masuk.',
+      },
+      auth: {
+        title: 'Anda belum berhasil masuk',
+        body: 'Tutup panel ini, lalu buka lagi untuk masuk. Jika terjadi lagi, minta tim IT memeriksa akses Anda.',
+      },
+      tooLarge: {
+        title: 'Permintaan ini terlalu besar',
+        body: 'Pilih bagian dokumen yang lebih kecil, atau minta sedikit demi sedikit.',
+      },
+      noResponse: {
+        title: 'Layanan AI tidak merespons',
+        body: 'Tunggu sebentar, lalu coba lagi.',
+      },
+      notAccepted: {
+        title: 'Layanan AI tidak menerima permintaan ini',
+        body: 'Mulai chat baru, lalu tanyakan lagi.',
+      },
+    },
     tryAgain: 'Coba lagi',
     reportSent: (id: string) => `Dilaporkan ke tim support · ${id}`,
     reportNotSent: 'Laporan error tidak terkirim. Gunakan Copy diagnostics di Activity.',

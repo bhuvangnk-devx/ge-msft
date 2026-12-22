@@ -3,6 +3,7 @@
  * to the configured reports API with the user's Entra access token. The API reads the user from the
  * token; the body never names them. Nothing is stored: a report that cannot be sent is dropped.
  */
+import { AUTH_CODES, UNCERTAIN_CODES } from './failure-kind.js';
 import type { ReportHost } from './host.js';
 import { redactCredentials } from './controller.js';
 
@@ -38,8 +39,6 @@ export interface CopyDiagnostics {
 
 const DECLINED = new Set(['unapproved', 'plan_unapproved']);
 const BLOCKED = new Set(['policy_block', 'blocked', 'unsafe_url', 'unsafe_formula']);
-const UNCERTAIN = new Set(['outcome_unknown', 'verification_incomplete']);
-const AUTH = new Set(['auth_exchange', 'http_401', 'http_403']);
 
 /**
  * Decide whether the request that started at `since` failed, and how. Undefined = no report:
@@ -69,11 +68,11 @@ export function classifyFailure(diagnostic: Diagnostic, since: string): ReportKi
     ...errors.map((e) => e.code ?? ''),
     ...failedEffects.map((e) => e.errorCode ?? ''),
   ]);
-  const has = (set: Set<string>): boolean => [...codes].some((c) => set.has(c));
+  const has = (set: ReadonlySet<string>): boolean => [...codes].some((c) => set.has(c));
   // A write that may have landed outranks everything: someone must check the document.
-  if (has(UNCERTAIN)) return 'uncertain';
+  if (has(UNCERTAIN_CODES)) return 'uncertain';
   if (run?.status === 'blocked' || has(BLOCKED)) return 'blocked';
-  if (has(AUTH)) return 'auth';
+  if (has(AUTH_CODES)) return 'auth';
   return 'error';
 }
 
