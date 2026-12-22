@@ -631,7 +631,7 @@ describe('OfficeWordHost.applyTrackedChange (search→choose→insert batch)', (
     expect(rec.inserts).toEqual([{ anchor: 'mengikuti', text: 'mematuhi', location: 'Replace' }]);
   });
 
-  it('degrades to drift (no write, no second sync) when there are zero hits', async () => {
+  it('degrades to drift (no write; one more read to compare paragraphs) when there are zero hits', async () => {
     const rec = setup({ searchHits: { '99.5%': [] } });
     const out = await new OfficeWordHost().applyTrackedChange(
       '99.5%',
@@ -641,8 +641,8 @@ describe('OfficeWordHost.applyTrackedChange (search→choose→insert batch)', (
     );
     expect(out).toEqual({ status: 'drift' });
     expect(rec.inserts).toHaveLength(0);
-    // Only the read sync ran — the write sync never happened.
-    expect(rec.syncCount).toBe(1);
+    // The search and the paragraph read ran — the write sync never happened.
+    expect(rec.syncCount).toBe(2);
   });
 
   it('degrades to drift when choose rejects every hit with a negative index', async () => {

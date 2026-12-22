@@ -2,6 +2,7 @@ import type { ActuationRequest, ContextRef } from '@ge/contracts';
 import { isSet } from './capabilities-runtime.js';
 import { chooseAnchorIndex, wordEdits } from './actuate-plan.js';
 import type { WordSearchHit } from './capture.js';
+import { locateAnchor, normalizeAnchor, unescapeAnchor } from './anchor-match.js';
 
 /**
  * The narrow **host port** the {@link WordBridge} drives. It captures ONLY the Word host
@@ -265,9 +266,10 @@ export interface WordHost {
 
   /**
    * ADR-0007 `replace-selection`: replace the current selection's text with `text`, CAPTURING the
-   * prior selection text first so the edit is reversible. `empty` when nothing is selected.
+   * prior selection text first so the edit is reversible. When the live selection is gone, the text
+   * `captured` for this turn is used if it is in exactly one place; otherwise `empty`.
    */
-  replaceSelection(text: string): Promise<ReplaceSelectionOutcome>;
+  replaceSelection(text: string, captured?: string): Promise<ReplaceSelectionOutcome>;
 
   /**
    * ADR-0007 `insert-ooxml`: insert rich `ooxml` directly via `range.insertOoxml`, anchored exactly
@@ -648,14 +650,8 @@ export class OfficeWordHost implements WordHost {
   ): Promise<TrackedChangeOutcome> {
     return Word.run(async (ctx) => {
       ctx.document.changeTrackingMode = Word.ChangeTrackingMode.trackAll;
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      // First sync is required: the anchor index is chosen from the *read-back* match texts
-      // before the second (write) sync inserts on the chosen range — a read-then-write
-      // dependency, and the load-bearing re-resolve that degrades a drifted finding to a panel
-      // item rather than editing the wrong range.
-      await ctx.sync();
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
 
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
@@ -756,12 +752,8 @@ export class OfficeWordHost implements WordHost {
         await ctx.sync();
         return { status: 'applied', location: 'selection', insertedText: text };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      // Read-then-write: re-resolve the anchor before inserting so a drifted finding degrades.
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -772,14 +764,19 @@ export class OfficeWordHost implements WordHost {
     });
   }
 
-  async replaceSelection(text: string): Promise<ReplaceSelectionOutcome> {
+  async replaceSelection(text: string, captured?: string): Promise<ReplaceSelectionOutcome> {
     return this.edit(async (ctx) => {
-      const sel = ctx.document.getSelection();
+      let sel = ctx.document.getSelection();
       // Capture the prior selection text BEFORE overwriting — this is the inverse's restore payload.
       sel.load('text');
       await ctx.sync();
+      if (sel.text.length === 0) {
+        // The click that approves the change can drop the selection (T15).
+        const found = captured?.trim() ? await findAnchor(ctx, captured, true) : [];
+        if (found.length !== 1) return { status: 'empty' };
+        sel = found[0]!;
+      }
       const priorText = sel.text;
-      if (priorText.length === 0) return { status: 'empty' };
       // Word-level edits, as a suggest: a grammar fix by /replace-selection marked the whole
       // sentence deleted and re-inserted (CIMB UAT #17, regression run 2026-10-17).
       await replaceTracked(ctx, sel, priorText, text);
@@ -801,11 +798,8 @@ export class OfficeWordHost implements WordHost {
         await ctx.sync();
         return { status: 'applied', location: 'selection' };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -863,12 +857,8 @@ export class OfficeWordHost implements WordHost {
         await ctx.sync();
         return { status: 'applied', location: 'selection', priorStyle };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      // Read-then-write: re-resolve the anchor before styling so a drifted finding degrades.
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -896,18 +886,13 @@ export class OfficeWordHost implements WordHost {
         // forced tracking (WordApi < 1.6, or tracking off) it would be permanent (review H2).
         if (this.options.trackEdits === false || !isSet('WordApi', '1.6'))
           return { status: 'untracked' };
-        const starts = ctx.document.body.search(query, { matchCase: opts.matchCase });
-        const ends = ctx.document.body.search(replaceThrough, { matchCase: opts.matchCase });
-        starts.load('items/text');
-        ends.load('items/text');
-        await ctx.sync();
-        const liveStarts = await withoutTrackedDeletions(ctx, starts.items);
+        const liveStarts = await findAnchor(ctx, query, opts.matchCase);
         const start = liveStarts[choose(liveStarts.map((r) => r.text))];
         if (!start) return { status: 'drift' };
         // Compare whole paragraphs, not hits: the run ends at the NEAREST paragraph containing the
         // end text at or after the start's paragraph, even when both texts share one (review M1).
         const startPara = start.paragraphs.getFirst().getRange('Whole');
-        const liveEnds = await withoutTrackedDeletions(ctx, ends.items);
+        const liveEnds = await findAnchor(ctx, replaceThrough, opts.matchCase);
         const endParas = liveEnds.map((end) => end.paragraphs.getLast().getRange('Whole'));
         const relations = endParas.map((para) => startPara.compareLocationWith(para));
         await ctx.sync();
@@ -946,11 +931,8 @@ export class OfficeWordHost implements WordHost {
         await ctx.sync();
         return { status: 'applied', location: 'selection' };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -991,11 +973,8 @@ export class OfficeWordHost implements WordHost {
           contentControlId: String(cc.id),
         };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -1026,11 +1005,8 @@ export class OfficeWordHost implements WordHost {
         await ctx.sync();
         return { status: 'applied', location: 'selection', priorHyperlink };
       }
-      const results = ctx.document.body.search(query, { matchCase: opts.matchCase });
-      results.load('items/text');
-      await ctx.sync();
-      // A tracked deletion still matches the search: never anchor an edit on struck-out text.
-      const live = await withoutTrackedDeletions(ctx, results.items);
+      // Re-resolved right before the write, so a drifted anchor degrades instead of misplacing it.
+      const live = await findAnchor(ctx, query, opts.matchCase);
       const idx = choose(live.map((r) => r.text));
       const range = idx >= 0 ? live[idx] : undefined;
       if (!range) return { status: 'drift' };
@@ -1241,6 +1217,59 @@ async function reviewedText(
   } catch {
     return undefined;
   }
+}
+
+/** Word desktop rejects a longer search string; the paragraph fallback handles those. */
+const MAX_SEARCH_CHARS = 255;
+
+/**
+ * The live ranges an anchor names. Word's search needs exact spacing and never crosses a paragraph,
+ * but the model quotes text whose whitespace was collapsed, so on no hit the paragraphs are compared
+ * with spacing ignored (T15). That fallback returns one range or none: it never guesses.
+ */
+async function findAnchor(
+  ctx: Word.RequestContext,
+  query: string,
+  matchCase: boolean,
+): Promise<Word.Range[]> {
+  if (query.length <= MAX_SEARCH_CHARS) {
+    const results = ctx.document.body.search(query, { matchCase });
+    results.load('items/text');
+    await ctx.sync();
+    // A tracked deletion still matches the search: never anchor an edit on struck-out text.
+    const live = await withoutTrackedDeletions(ctx, results.items);
+    if (live.length > 0) return live;
+  }
+  const paragraphs = ctx.document.body.paragraphs;
+  paragraphs.load('items/text,items/tableNestingLevel');
+  await ctx.sync();
+  const texts = paragraphs.items.map((p) => p.text);
+  const wanted = [...new Set([query, unescapeAnchor(query)])];
+  for (const text of wanted) {
+    const span = locateAnchor(texts, text, matchCase);
+    if (!span) continue;
+    const { start, end } = span;
+    // A range over several cells is not a text edit.
+    const covered = paragraphs.items.slice(start.paragraph, end.paragraph + 1);
+    if (covered.length > 1 && covered.some((p) => p.tableNestingLevel > 0)) return [];
+    if (Math.max(start.token.length, end.token.length) > MAX_SEARCH_CHARS) return [];
+    const hits = [start, end].map((at) => {
+      const found = paragraphs.items[at.paragraph]!.search(at.token, { matchCase: false });
+      found.load('items/text');
+      return found;
+    });
+    await ctx.sync();
+    const from = hits[0]!.items[start.occurrence];
+    const to = hits[1]!.items[end.occurrence];
+    if (!from || !to) return [];
+    const range = from.expandTo(to);
+    range.load('text');
+    await ctx.sync();
+    // Read back: the range must be the quoted text, apart from spacing.
+    if (normalizeAnchor(range.text, matchCase) !== normalizeAnchor(text, matchCase)) return [];
+    return withoutTrackedDeletions(ctx, [range]);
+  }
+  return [];
 }
 
 /**

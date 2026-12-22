@@ -113,6 +113,8 @@ export class WordBridge implements DocBridge {
 
   /** Monotonic `<doc_state>` version, bumped on each capture (ADR-0003 Layer B element 1). */
   private docStateVersion = 0;
+  /** The selection the current turn was planned on; replaced at every capture, so never stale. */
+  private capturedSelection = '';
 
   constructor(private readonly host: WordHost = new OfficeWordHost()) {}
 
@@ -211,6 +213,7 @@ export class WordBridge implements DocBridge {
       this.host.readParagraphPage ? this.host.readParagraphPage(0, 61) : this.host.readParagraphs(),
       this.host.readSelectionText(),
     ]);
+    this.capturedSelection = selText;
     if (paras.length === 0) return undefined;
     this.docStateVersion += 1;
     // The live selection rides along (as Excel's does), so "rewrite my selection" targets what the
@@ -481,7 +484,7 @@ export class WordBridge implements DocBridge {
         error: { code: 'no_text', message: 'replace-selection needs params.text' },
       };
     }
-    const outcome = await this.host.replaceSelection(plan.text);
+    const outcome = await this.host.replaceSelection(plan.text, this.capturedSelection);
     if (outcome.status === 'empty') {
       // Nothing selected → no range to replace. Degrade to a panel item rather than insert blindly.
       return {
