@@ -4,6 +4,8 @@
  * space, a manual line break or a paragraph mark. Pure, so it is testable without Office.js.
  */
 
+const WORD_UNIT = /[\p{L}\p{N}_]/u;
+
 /** Where one end of a match sits: the `occurrence`-th (0-based) hit of `token` in a paragraph. */
 export interface TokenAt {
   readonly paragraph: number;
@@ -59,6 +61,7 @@ export function locateAnchor(
   paragraphs: readonly string[],
   query: string,
   matchCase: boolean,
+  matchWholeWord = false,
 ): AnchorSpan | undefined {
   const needle = normalizeAnchor(query, matchCase);
   if (!needle) return undefined;
@@ -84,6 +87,9 @@ export function locateAnchor(
   });
   const at = hay.indexOf(needle);
   if (at < 0 || hay.indexOf(needle, at + 1) >= 0) return undefined;
+  const splitsWord = (i: number): boolean =>
+    WORD_UNIT.test(hay[i - 1] ?? '') && WORD_UNIT.test(hay[i] ?? '');
+  if (matchWholeWord && (splitsWord(at) || splitsWord(at + needle.length))) return undefined;
   const from = origin[at]!;
   const to = origin[at + needle.length - 1]!;
 

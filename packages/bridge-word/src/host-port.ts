@@ -1025,14 +1025,8 @@ export class OfficeWordHost implements WordHost {
     opts: { readonly matchCase: boolean; readonly matchWholeWord: boolean },
   ): Promise<FindReplaceOutcome> {
     return this.edit(async (ctx) => {
-      const results = ctx.document.body.search(find, {
-        matchCase: opts.matchCase,
-        matchWholeWord: opts.matchWholeWord,
-      });
-      results.load('items/text');
-      await ctx.sync();
       // Hard blast-radius bound: replace at most MAX_FIND_REPLACEMENTS hits per change.
-      const targets = (await withoutTrackedDeletions(ctx, results.items)).slice(
+      const targets = (await findAnchor(ctx, find, opts.matchCase, opts.matchWholeWord)).slice(
         0,
         MAX_FIND_REPLACEMENTS,
       );
@@ -1231,9 +1225,13 @@ async function findAnchor(
   ctx: Word.RequestContext,
   query: string,
   matchCase: boolean,
+  matchWholeWord = false,
 ): Promise<Word.Range[]> {
   if (query.length <= MAX_SEARCH_CHARS) {
-    const results = ctx.document.body.search(query, { matchCase });
+    const results = ctx.document.body.search(
+      query,
+      matchWholeWord ? { matchCase, matchWholeWord } : { matchCase },
+    );
     results.load('items/text');
     await ctx.sync();
     // A tracked deletion still matches the search: never anchor an edit on struck-out text.
@@ -1246,7 +1244,7 @@ async function findAnchor(
   const texts = paragraphs.items.map((p) => p.text);
   const wanted = [...new Set([query, unescapeAnchor(query)])];
   for (const text of wanted) {
-    const span = locateAnchor(texts, text, matchCase);
+    const span = locateAnchor(texts, text, matchCase, matchWholeWord);
     if (!span) continue;
     const { start, end } = span;
     // A range over several cells is not a text edit.
