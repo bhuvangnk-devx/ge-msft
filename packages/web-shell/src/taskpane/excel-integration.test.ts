@@ -314,7 +314,6 @@ describe('Excel full-stack integration', () => {
   });
 
   it.each([
-    ['a range narrower than its table', '/sort-range range=Sales!A1:C7 key=revenue'],
     ['a key name when headers=false', '/sort-range range=Sales!A1:D7 key=revenue headers=false'],
   ])('refuses %s, changing nothing (security review M3, L4)', async (_label, cmd) => {
     sim = installFakeExcel();
@@ -413,6 +412,65 @@ describe('Excel full-stack integration', () => {
     const steps = await runBatch('set Sales!C2 999\nset Sales!C2 1000');
     expect(steps).not.toContain('stale_target');
     expect(sim.snapshot().sheets[0]!.values[1]![2]).toBe('1000');
+  });
+
+  // CIMB T14 (client rows 10, 22, 35): the named range left out a column that belongs to the rows.
+  const salesRows = () => sim!.snapshot().sheets[0]!.values.map((row) => [...row]);
+  const byRevenueDesc = (rows: string[][]) => [
+    rows[0],
+    ...rows.slice(1).sort((x, y) => Number(y[2]) - Number(x[2])),
+  ];
+
+  it.each([
+    ['a column on the right', 'Sales!A1:C7', 'revenue'],
+    ['a column on the left', 'Sales!B1:D7', 'revenue'],
+    ['a column on the left, key by letter', 'Sales!B1:D7', 'C'],
+  ])('sorts whole rows when the range leaves out %s (T14)', async (_label, range, key) => {
+    sim = installFakeExcel();
+    const before = salesRows() as string[][];
+    let card = '';
+    const steps = await runBatch(
+      `/sort-range range=${range} key=${key} order=descending`,
+      () => (card = JSON.stringify(ui!.controller.getState().pendingPlan)),
+    );
+    expect(steps).not.toContain('partial_table');
+    expect(card).toContain('Sales!A1:D7');
+    expect(salesRows()).toEqual(byRevenueDesc(before));
+  });
+
+  it('sorts a column added earlier in the same batch with its rows (T14)', async () => {
+    sim = installFakeExcel();
+    let card = '';
+    const steps = await runBatch(
+      'grid Sales!E1:E7 = "note\\nn1\\nn2\\nn3\\nn4\\nn5\\nn6"\n/sort-range range=Sales!A1:D7 key=revenue order=descending',
+      () => (card = JSON.stringify(ui!.controller.getState().pendingPlan)),
+    );
+    expect(steps).not.toContain('partial_table');
+    expect(card).toContain('Sales!A1:E7');
+    const rows = salesRows() as string[][];
+    expect(rows.slice(1).map((r) => r[2])).toEqual(['300', '250', '220', '180', '140', '90']);
+    expect(rows.slice(1).map((r) => r[4])).not.toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6']);
+  });
+
+  it('sorts by the named column when a left-out column has the same header (T14)', async () => {
+    sim = installFakeExcel();
+    sim.seed.sheets[0]!.values[0]![0] = 'revenue';
+    const before = salesRows() as string[][];
+    const steps = await runBatch('/sort-range range=Sales!B1:D7 key=revenue order=descending');
+    expect(steps).not.toContain('partial_table');
+    expect(salesRows()).toEqual(byRevenueDesc(before));
+  });
+
+  it('still refuses when a column appears beside the range after preview (T14)', async () => {
+    sim = installFakeExcel();
+    const steps = await runBatch(
+      '/sort-range range=Sales!A1:D7 key=revenue order=descending',
+      () => {
+        sim!.seed.sheets[0]!.values[1]![4] = 'late';
+      },
+    );
+    expect(steps).toContain('partial_table');
+    expect(sim.snapshot().sheets[0]!.values[1]![0]).toBe('East');
   });
 
   it('a sort after a write of the same batch sorts the written rows', async () => {
