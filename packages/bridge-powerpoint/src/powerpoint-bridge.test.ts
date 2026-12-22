@@ -3193,6 +3193,30 @@ function styledDeck(): DeckSeed {
 }
 
 describe('PowerPointBridge.actuate format-shape', () => {
+  // CIMB T12: a font change on a shape with no text frame threw, after the fill was already queued.
+  it.each([
+    ['a picture', { type: 'Image' }],
+    ['a table', { type: 'Table' }],
+    ['a line', { type: 'Line' }],
+    ['a placeholder that holds a picture', { type: 'Placeholder', containedType: 'Image' }],
+  ])('refuses a font change on %s before it writes anything (T12)', async (_name, seed) => {
+    const d = styledDeck();
+    Object.assign(d.slides[0]!.shapes![1]!, seed);
+    installed = install(d);
+    const res = await new PowerPointBridge().actuate(
+      formatShape({
+        target: { slideId: 's2', shapeId: 's2-shape-1' },
+        shapeFormat: { fill: '#FF0000', font: { size: 24 } },
+      }),
+    );
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'target_conflict', reason: 'no_text' },
+    });
+    expect(res.error?.message).toMatch(/no text/i);
+    expect(d.slides[0]!.shapes![1]!.fillColor).toBe('#FFFFFF');
+  });
+
   it('lists shape ids before the title hint when a shape name is not found', async () => {
     // Live 2026-10-09: told "For the slide title use title" first, the model recoloured the title.
     installed = install(styledDeck());
