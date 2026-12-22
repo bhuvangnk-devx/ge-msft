@@ -613,6 +613,8 @@ class FakeNamedItem {
 const protectedSheets = new Set<string>();
 /** While true, every sync is rejected like Excel with a cell in edit mode (nothing commits). */
 let cellEditMode = false;
+/** Edit mode starts at this sync of each `Excel.run` (1-based): the user begins typing mid-request. */
+let cellEditModeFromSync = Infinity;
 
 class FakeWorksheet {
   get id(): string {
@@ -799,6 +801,7 @@ class FakeWorkbook {
 const CHART_SELECTED = '<chart>';
 
 class FakeContext {
+  private syncs = 0;
   readonly workbook: FakeWorkbook;
   private readonly touched: FakeRange[] = [];
   private invalidSelection = false;
@@ -815,7 +818,8 @@ class FakeContext {
     };
   }
   sync(): Promise<void> {
-    if (cellEditMode)
+    this.syncs += 1;
+    if (cellEditMode || this.syncs >= cellEditModeFromSync)
       return Promise.reject(
         Object.assign(new Error('The cell is being edited.'), {
           code: 'InvalidOperationInCellEditMode',
@@ -2504,5 +2508,75 @@ describe('ExcelBridge.watch (event wiring)', () => {
 
     // Unsubscribe must not throw even though one registration failed.
     expect(() => unsub()).not.toThrow();
+  });
+});
+
+describe('ExcelBridge while a cell is being edited (T4)', () => {
+  const refused = { ok: false, error: { code: 'host_refused', reason: 'edit_mode' } };
+
+  function seedWithComment(): ExcelSeed {
+    const seed = salesSeed();
+    seed.comments = [
+      { id: 'cmt-1', cell: 'Sales!C2', content: 'Is 300 final?', replies: [], resolved: false },
+    ];
+    return seed;
+  }
+
+  afterEach(() => {
+    cellEditMode = false;
+    cellEditModeFromSync = Infinity;
+  });
+
+  const table = createTable({ table: { range: 'Sales!A1:C4', hasHeaders: true, name: 'T4' } });
+  const chart = insertChart({
+    chart: { chartType: 'column', sourceRange: 'Sales!A1:C4', seriesBy: 'columns' },
+  });
+  const conditional = formatConditional({
+    conditional: {
+      range: 'Sales!C2:C4',
+      rule: { kind: 'cellValue', operator: 'gt', value: '200', fill: '#C6EFCE' },
+    },
+  });
+  const comment = addComment({ target: { range: 'Sales!B2:C2' }, text: 'check this' });
+  const reply = commentReply({
+    text: 'answered',
+    target: { commentId: 'cmt-1' },
+    resolveComment: true,
+  });
+
+  it.each([
+    ['create-table', table],
+    ['insert-chart', chart],
+    ['format-conditional', conditional],
+    ['add-comment', comment],
+    ['comment-reply', reply],
+  ])('refuses %s before it writes', async (_kind, request) => {
+    active = installExcel(seedWithComment());
+    const before = structuredClone(active.seed);
+    cellEditMode = true;
+    expect(await new ExcelBridge().actuate(request)).toMatchObject(refused);
+    expect(active.seed).toEqual(before);
+  });
+
+  it.each([
+    ['write-cells', writeCells({ target: { range: 'Sales!C2' }, cells: [[999]] })],
+    [
+      'format-cells',
+      formatCells({ target: { range: 'Sales!C2:C4' }, format: { numberFormat: '$#,##0.00' } }),
+    ],
+  ])('refuses %s when the user starts to type after the first check', async (_kind, request) => {
+    active = installExcel(salesSeed());
+    const before = structuredClone(active.seed.sheets[0]?.values);
+    cellEditModeFromSync = 2;
+    expect(await new ExcelBridge().actuate(request)).toMatchObject(refused);
+    expect(active.seed.sheets[0]?.values).toEqual(before);
+  });
+
+  it('never calls a refused write sync safe: it may follow a landed write', async () => {
+    active = installExcel(salesSeed());
+    cellEditModeFromSync = 3;
+    await expect(new ExcelBridge().actuate(comment)).rejects.toMatchObject({
+      code: 'InvalidOperationInCellEditMode',
+    });
   });
 });
