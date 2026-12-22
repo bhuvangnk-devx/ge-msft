@@ -4,6 +4,7 @@ import {
   DocStateSnapshotSchema,
   ResolvedContextSchema,
   type ActuationRequest,
+  type ActuationResult,
   type ContextRef,
 } from '@ge/contracts';
 import type { HostEvent } from '@ge/triggers';
@@ -1961,6 +1962,55 @@ describe('PowerPointBridge.actuate insert-slide (layout without placeholders)', 
       ['Latar belakang', 'Adopsi AI meningkat'],
       ['Risiko utama', 'Bias model'],
     ]);
+  });
+
+  describe('an earlier slide still has its temporary id (PowerPoint web, live 2026-12-22, T11)', () => {
+    // Live: a second add within about 1.5 s of another one. The earlier slide's id then swaps to its
+    // real one DURING our add, and looked like a co-author's change although nobody touched the deck.
+    const unsettledDeck = (settleAfterSyncs: number): DeckSeed => {
+      const d = deck(
+        [
+          { id: '256#1', shapes: [{ text: 'Existing' }] },
+          { id: '4123571126#123571113', shapes: [{ text: 'Just added' }] },
+        ],
+        [0],
+      );
+      Object.assign(d.slides[1]!, { settledId: '258#1774790820', settleAfterSyncs });
+      return d;
+    };
+    const run = async (d: DeckSeed): Promise<ActuationResult> => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        installed = install(d);
+        const pending = new PowerPointBridge().actuate(
+          insertSlide({ slide: { title: 'Summary', bullets: ['Finding'] } }),
+        );
+        await vi.runAllTimersAsync();
+        return await pending;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it.each([2, 3, 4, 5, 6, 7, 8])(
+      'adds the slide when that id becomes real after %i syncs',
+      async (syncs) => {
+        const d = unsettledDeck(syncs);
+        const res = await run(d);
+        expect(res).toMatchObject({ ok: true, location: 'slide:sim-slide-3' });
+        expect(d.slides.map((slide) => slide.shapes.map((shape) => shape.text))).toEqual([
+          ['Existing'],
+          ['Just added'],
+          ['Summary', 'Finding'],
+        ]);
+      },
+    );
+
+    it('still adds the slide when that id never becomes real', async () => {
+      const d = unsettledDeck(10_000);
+      expect(await run(d)).toMatchObject({ ok: true });
+      expect(d.slides).toHaveLength(3);
+    });
   });
 
   describe('new-slide layout (UAT 2026-10-16: bullets landed in a centred Title Slide subtitle)', () => {
