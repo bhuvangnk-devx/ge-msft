@@ -12,7 +12,7 @@ import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Surface, UnitDescriptor } from '@ge/contracts';
 import { AssistSession } from '@ge/runtime';
-import type { DocBridge } from '@ge/runtime';
+import type { DocBridge, RuntimeHooks } from '@ge/runtime';
 import type { TriggerRegistry } from '@ge/triggers';
 import type { StreamAssistClient } from '@ge/gemini-client';
 import { selectBridge } from '../taskpane/select-bridge.js';
@@ -28,6 +28,8 @@ export interface MountStackOptions {
   unit?: UnitDescriptor;
   /** Optional actuation gate / event registry wired into the session. */
   triggers?: TriggerRegistry;
+  /** Lifecycle hooks, e.g. with the app's own extensions installed (as compose wires them). */
+  hooks?: RuntimeHooks;
   /** The brand colour for a PowerPoint table header (as compose passes it from the build). */
   tableHeaderFill?: string;
 }
@@ -87,6 +89,7 @@ export function mountStack(opts: MountStackOptions): MountedStack {
   const session = new AssistSession(bridge, resolveClient(opts.client), {
     unit: opts.unit ?? bareUnit(opts.surface),
     ...(opts.triggers ? { triggers: opts.triggers } : {}),
+    ...(opts.hooks ? { hooks: opts.hooks } : {}),
     ...(opts.tableHeaderFill ? { tableHeaderFill: opts.tableHeaderFill } : {}),
   });
   const controller = new PanelController(session, bridge);

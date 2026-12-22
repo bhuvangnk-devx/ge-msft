@@ -913,6 +913,14 @@ describe('a shape with no text gets its own failure message (N1)', () => {
     expect(await run([noText])).toBe('no_text');
   });
 
+  it('names a shape that was not found, but not a mix of causes', async () => {
+    const notFound: Partial<ActuationResult> = {
+      error: { code: 'target_conflict', reason: 'shape_not_found', message: 'Not found.' },
+    };
+    expect(await run([notFound])).toBe('shape_not_found');
+    expect(await run([notFound, noText])).toBe('incomplete');
+  });
+
   it('keeps the original code when a write landed, failed otherwise or may have landed', async () => {
     expect(await run([noText, { ok: true }])).toBe('incomplete');
     expect(
