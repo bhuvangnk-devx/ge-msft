@@ -13,7 +13,13 @@ const TOO_LARGE_CODES: ReadonlySet<string> = new Set([
 const NO_RESPONSE_CODES: ReadonlySet<string> = new Set(['timeout', 'network', 'http_429']);
 
 /** The kinds of failure the error card explains. A policy block has its own card text. */
-export type FailureKind = 'uncertain' | 'auth' | 'tooLarge' | 'noResponse' | 'notAccepted';
+export type FailureKind =
+  | 'uncertain'
+  | 'auth'
+  | 'tooLarge'
+  | 'noResponse'
+  | 'notAccepted'
+  | 'noText';
 
 /** The kind of failure behind an error code, or undefined when the code says nothing useful. */
 export function failureKind(code: string | undefined): FailureKind | undefined {
@@ -23,5 +29,6 @@ export function failureKind(code: string | undefined): FailureKind | undefined {
   if (TOO_LARGE_CODES.has(code)) return 'tooLarge';
   if (NO_RESPONSE_CODES.has(code) || /^http_5\d\d$/.test(code)) return 'noResponse';
   if (code === 'http_400') return 'notAccepted';
+  if (code === 'no_text') return 'noText';
   return undefined;
 }

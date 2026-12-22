@@ -53,6 +53,7 @@ import type { HostEvent } from '@ge/triggers';
 import { ProvenanceStore, type ChangeRecord, type ShareRecord } from './provenance-store.js';
 import { renderCommandLine } from './render-command.js';
 import { assertNever } from './assert-never.js';
+import { failureKind } from './failure-kind.js';
 import { TurnQueue } from './turn-queue.js';
 import {
   blockerText,
@@ -2251,6 +2252,7 @@ export class PanelController {
     let landed = 0;
     let failed = false;
     let declined = false;
+    const refusals: ActuationResult[] = [];
     const approvals = this.commandApprovals(owner.signal);
     const requests = new Map<string, ActuationRequest>();
     const changes: ResultChange[] = [];
@@ -2274,6 +2276,7 @@ export class PanelController {
         if (this.inflight !== owner) break;
         if (event.type === 'plan-preview')
           for (const effect of event.effects) requests.set(effect.request.changeId, effect.request);
+        if (event.type === 'write-result' && !event.result.ok) refusals.push(event.result);
         if (event.type === 'write-result' && event.result.ok) {
           landed += 1;
           const change = resultChange(
@@ -2314,6 +2317,16 @@ export class PanelController {
         const text = ended?.text ?? '';
         if (!failed && !owner.signal.aborted && landed === 0 && claimsDocumentChange(text))
           this.patchMessage(reply.id, () => ({ note: COMMAND_CHANGED_NOTHING }));
+        // Every write was refused because the shape has no text: the card names that cause (N1).
+        if (
+          ended?.error &&
+          !ended.blocked &&
+          landed === 0 &&
+          failureKind(ended.errorCode) === undefined &&
+          refusals.length > 0 &&
+          refusals.every((r) => r.error?.reason === 'no_text')
+        )
+          this.patchMessage(reply.id, () => ({ errorCode: 'no_text' }));
         // The user said no and the run has nothing else to say: confirm it, or the reply is empty
         // and disappears (CIMB T10).
         if (declined && !failed && !ended?.error && landed === 0 && !text.trim())
@@ -2525,7 +2538,7 @@ function workspaceStepText(result: unknown): string {
       return `deleted ${result.name}`;
     case 'share':
       return `shared ${result.name} · ${formatBytes(result.bytes)}${
-        result.provenanceMissing ? ' (⚠ unattributed — no provenance)' : ''
+        result.provenanceMissing ? ' (no AI source recorded)' : ''
       }`;
     case 'error':
       return `workspace error: ${result.error}`;
@@ -2571,7 +2584,7 @@ function workspaceStepArtifact(result: unknown): RunStepArtifact | undefined {
           formatBytes(result.bytes),
           `source: ${truncateSourceLabel(result.sourceLabel)}`,
           ...(result.truncated ? ['truncated'] : []),
-          ...(result.provenanceMissing ? ['⚠ unattributed'] : []),
+          ...(result.provenanceMissing ? ['no AI source recorded'] : []),
         ],
       };
     case 'error':
@@ -2633,7 +2646,7 @@ function writeStepText(ev: Extract<CommandLoopEvent, { type: 'write-result' }>):
   const provenance = !r.ok
     ? ''
     : r.provenanceMissing
-      ? ' (⚠ unattributed — no provenance)'
+      ? ' (no AI source recorded)'
       : r.provenanceDropped
         ? ' (⚠ provenance not recorded)'
         : '';

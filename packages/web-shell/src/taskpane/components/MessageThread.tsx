@@ -972,9 +972,7 @@ function Message({
               note was technical noise (UAT 2026-10-15, "chat by CN-GPT in the bubble"). */}
           {stripped.hidden > 0 && !text.trim() && !message.changes?.length && (
             <span className="cmd-hidden-note muted small">
-              {stripped.hidden === 1
-                ? '1 command block sent to the add-in. See Activity.'
-                : `${stripped.hidden} command blocks sent to the add-in. See Activity.`}
+              {uiStrings(language).hiddenCommands(stripped.hidden)}
             </span>
           )}
           {message.streaming && text && !message.activity && (
@@ -1000,7 +998,7 @@ function Message({
             onUndo={onUndoChanges ? () => onUndoChanges(message.id) : undefined}
           />
         ) : null}
-        {message.cancelled && <div className="muted small">Cancelled.</div>}
+        {message.cancelled && <div className="muted small">{uiStrings(language).cancelled}</div>}
         {message.note && !message.streaming && (
           <div className="muted small" role="note">
             {message.note}
@@ -1174,7 +1172,9 @@ function ErrorCard({
       : undefined;
   return (
     <div className="error-card" role="alert">
-      <div className="error-card-title">{text?.title ?? t.failedTitle}</div>
+      <div className="error-card-title">
+        {text?.title ?? (made > 0 ? t.partialTitle : t.failedTitle)}
+      </div>
       {text ? <div className="error-card-body">{text.body}</div> : null}
       {!blocked && made > 0 ? <div className="error-card-body">{t.failedPartial(made)}</div> : null}
       {!blocked && onRetry ? (

@@ -27,6 +27,7 @@ const STRINGS = {
     undoRequest: 'Undo the last change',
     undoGone: 'Undo is no longer available for this change.',
     failedTitle: "That didn't finish",
+    partialTitle: 'Only part of this was done',
     failedPartial: (made: number) =>
       made === 1
         ? '1 change was made before it stopped.'
@@ -52,6 +53,10 @@ const STRINGS = {
         title: 'The AI service did not accept this request',
         body: 'Start a new chat, then ask again.',
       },
+      noText: {
+        title: 'This shape has no text',
+        body: 'Its font cannot change. Choose a shape that has text, then ask again.',
+      },
     },
     tryAgain: 'Try again',
     reportSent: (id: string) => `Reported to support · ${id}`,
@@ -75,6 +80,11 @@ const STRINGS = {
     clarifyAnswer: 'Your answer',
     clarifyContinue: 'Continue',
     cancel: 'Cancel',
+    cancelled: 'Cancelled.',
+    hiddenCommands: (n: number) =>
+      n === 1
+        ? '1 command block sent to the add-in. See Activity.'
+        : `${n} command blocks sent to the add-in. See Activity.`,
     planIn: 'In',
     planSelection: 'Using your selection',
     planKeep: 'Leave unchanged:',
@@ -104,6 +114,7 @@ const STRINGS = {
     undoRequest: 'Urungkan perubahan terakhir',
     undoGone: 'Urungkan tidak tersedia lagi untuk perubahan ini.',
     failedTitle: 'Maaf, belum berhasil',
+    partialTitle: 'Baru sebagian yang selesai',
     failedPartial: (made: number) => `${made} perubahan sudah dibuat sebelum berhenti.`,
     failure: {
       uncertain: {
@@ -125,6 +136,10 @@ const STRINGS = {
       notAccepted: {
         title: 'Layanan AI tidak menerima permintaan ini',
         body: 'Mulai chat baru, lalu tanyakan lagi.',
+      },
+      noText: {
+        title: 'Bentuk ini tidak memiliki teks',
+        body: 'Font-nya tidak bisa diubah. Pilih bentuk yang berisi teks, lalu coba lagi.',
       },
     },
     tryAgain: 'Coba lagi',
@@ -149,6 +164,8 @@ const STRINGS = {
     clarifyAnswer: 'Jawaban Anda',
     clarifyContinue: 'Lanjutkan',
     cancel: 'Batal',
+    cancelled: 'Dibatalkan.',
+    hiddenCommands: (n: number) => `${n} blok perintah dikirim ke add-in. Lihat Activity.`,
     planIn: 'Di',
     planSelection: 'Menggunakan pilihan Anda',
     planKeep: 'Tidak diubah:',

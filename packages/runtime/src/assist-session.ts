@@ -283,6 +283,17 @@ const WRONG_TARGET_CODES = new Set([
 ]);
 
 /**
+ * A refusal made before anything was written. `target_conflict` usually means the document changed,
+ * so it counts only with the reason `no_text`: the shape can never take the font change (N1).
+ */
+function isCleanRefusal({ error }: ActuationResult): boolean {
+  return (
+    WRONG_TARGET_CODES.has(error?.code ?? '') ||
+    (error?.code === 'target_conflict' && error.reason === 'no_text')
+  );
+}
+
+/**
  * Host reads give up after this long: `context:*` (snapshot, list, resolve) and the command
  * route's `read <selector>`, `search` and `inspect` (live 2026-10-16: a `read slide:2`
  * waited ~24 min on a stalled PowerPoint for the web). A host call can stall
@@ -809,7 +820,7 @@ export class AssistSession {
             j !== i &&
             other.ok &&
             (other.kind === result.kind ||
-              (WRONG_TARGET_CODES.has(result.error?.code ?? '') &&
+              (isCleanRefusal(result) &&
                 (this.capabilitySubstitutes.get(result.kind)?.has(other.kind) ?? true) &&
                 (turns[j] ?? 0) > (turns[i] ?? 0) &&
                 completion !== undefined &&
@@ -871,9 +882,7 @@ export class AssistSession {
         deferred.size === 0 &&
         task.effects.length > 0 &&
         task.effects.every(
-          (result) =>
-            assessActuationResult(result) === 'failed' &&
-            WRONG_TARGET_CODES.has(result.error?.code ?? ''),
+          (result) => assessActuationResult(result) === 'failed' && isCleanRefusal(result),
         )
       )
         task.status = 'needs-user';
