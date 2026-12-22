@@ -363,6 +363,32 @@ describe('OutlookBridge basics', () => {
   });
 });
 
+// CIMB T7: Outlook on Windows without displayNewMessageForm was still offered create-mail.
+describe('OutlookBridge on a host that cannot open a new email', () => {
+  it('does not offer create-mail, directly or as a substitute', () => {
+    active = installOutlook(readMail(), { noNewMessageForm: true });
+    const caps = new OutlookBridge().getCapabilities();
+    expect(caps.actuations.map((a) => a.kind)).not.toContain('create-mail');
+    expect(caps.actuations.flatMap((a) => a.substitutes ?? [])).not.toContain('create-mail');
+    expect(caps.actuations.map((a) => a.kind)).toContain('reply-mail');
+  });
+
+  it('tells the model to write the new email in the answer', async () => {
+    active = installOutlook(readMail(), { noNewMessageForm: true });
+    const summary = (await new OutlookBridge().captureDocState()).inventory[0]?.summary ?? '';
+    expect(summary).toContain('reply = mail');
+    expect(summary).not.toContain('= compose');
+    expect(summary).toContain('in the answer');
+    expect(summary.length).toBeLessThanOrEqual(240);
+  });
+
+  it('still offers create-mail where the form exists', () => {
+    active = installOutlook(readMail());
+    const kinds = new OutlookBridge().getCapabilities().actuations.map((a) => a.kind);
+    expect(kinds).toContain('create-mail');
+  });
+});
+
 describe('OutlookBridge.listContext (host wiring)', () => {
   it('returns a single live mail-item ref labelled with the subject', async () => {
     active = installOutlook(readMail());
@@ -628,10 +654,13 @@ describe('OutlookBridge.actuate create-mail (reviewable new draft)', () => {
     });
   });
 
-  it('rejects with no_mailbox when the host has no displayNewMessageForm', async () => {
+  it('refuses as a host limit, with no retry, when the host has no displayNewMessageForm', async () => {
     active = installOutlook(readMail(), { noNewMessageForm: true });
     const res = await new OutlookBridge().actuate(compose({ mail: { subject: 'x' } }));
-    expect(res).toMatchObject({ ok: false, error: { code: 'no_mailbox' } });
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'host_refused', reason: 'unsupported_api' },
+    });
     expect(active.newMessageForms).toHaveLength(0);
   });
 

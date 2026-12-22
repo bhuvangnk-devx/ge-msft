@@ -119,7 +119,6 @@ describe('re-tagged actions (the audit fixes)', () => {
     expect(actionParameters(byId('draft-section')).map((p) => p.name)).toEqual(['topic']);
     expect(actionParameters(byId('draft-slide')).map((p) => p.name)).toEqual(['topic']);
     expect(actionParameters(byId('draft-new-email')).map((p) => p.name)).toEqual(['subject']);
-    expect(actionParameters(byId('ge-ask')).map((p) => p.name)).toEqual(['question', 'range']);
     expect(actionParameters(byId('review-against')).map((p) => p.name)).toEqual(['standard']);
   });
 
@@ -169,11 +168,14 @@ describe('re-tagged actions (the audit fixes)', () => {
     expect(hasUnfilledPlaceholder('Draft on GTM.')).toBe(false);
   });
 
-  it('exposes the general Review against… and a =GE.ASK Excel action', () => {
+  it('exposes the general Review against… action', () => {
     expect(byId('review-against').intent).toBe('review');
     expect(byId('review-against').prompt).toContain('{{standard}}');
-    expect(byId('ge-ask').intent).toBe('ask');
-    expect(byId('ge-ask').prompt).toContain('GE.ASK');
+  });
+
+  // CIMB T13: the deployed manifest does not register the function, so the cell shows #NAME?.
+  it('offers no action that suggests =GE.ASK', () => {
+    expect(QUICK_ACTIONS.filter((a) => /GE\.ASK/i.test(`${a.label} ${a.prompt}`))).toEqual([]);
   });
 
   it('adds the OneNote "add sources to the unit" composition action', () => {

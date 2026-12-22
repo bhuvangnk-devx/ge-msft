@@ -1773,6 +1773,27 @@ describe('ExcelBridge.actuate write-cells (reversible, address-anchored)', () =>
     expect(JSON.stringify(active.seed.sheets[0]?.values)).toBe(before);
   });
 
+  it.each(['=GE.ASK("Classify", E2)', '=IFERROR(ge.ask ("Classify", E2), "")'])(
+    'refuses %s, which this add-in does not register, and writes nothing',
+    async (formula) => {
+      active = installExcel(salesSeed());
+      const before = JSON.stringify(active.seed.sheets[0]?.values);
+      const res = await new ExcelBridge().actuate(
+        writeCells({ target: { range: 'Sales!E1' }, cells: [[formula]] }),
+      );
+      expect(res).toMatchObject({ ok: false, error: { code: 'function_unavailable' } });
+      expect(JSON.stringify(active.seed.sheets[0]?.values)).toBe(before);
+    },
+  );
+
+  it('still writes a formula that only mentions GE.ASK inside a text value', async () => {
+    active = installExcel(salesSeed());
+    const res = await new ExcelBridge().actuate(
+      writeCells({ target: { range: 'Sales!E1' }, cells: [['="Use GE.ASK("&C2']] }),
+    );
+    expect(res.ok).toBe(true);
+  });
+
   it('attaches a citation comment from provenance.sources when ExcelApi >= 1.10', async () => {
     active = installExcel(salesSeed());
     const res = await new ExcelBridge().actuate({
