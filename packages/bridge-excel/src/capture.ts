@@ -37,7 +37,7 @@ function isNumericRow(row: readonly unknown[]): boolean {
   return cells.length > 0 && cells.every((cell) => Number.isFinite(Number(cell)));
 }
 
-function columnLetters(index: number): string {
+export function columnLetters(index: number): string {
   let n = index + 1;
   let out = '';
   while (n > 0) {

@@ -268,8 +268,14 @@ export class RecoveryCoordinator {
       );
   }
 
-  /** Capture before approval. An absolute, versioned destination replaces the live selection. */
-  async prepare(request: ActuationRequest): Promise<ActuationRequest> {
+  /**
+   * Capture before approval. An absolute, versioned destination replaces the live selection.
+   * `pending` holds the ranges earlier writes of the same batch will fill, so a sort covers them.
+   */
+  async prepare(
+    request: ActuationRequest,
+    pending: readonly string[] = [],
+  ): Promise<ActuationRequest> {
     if (!RECOVERABLE_KINDS.has(request.kind) || !this.bridge.captureCells) return request;
     const prepared = this.prepared.get(request.changeId);
     if (prepared) {
@@ -278,6 +284,11 @@ export class RecoveryCoordinator {
         this.assertNoUnresolvedOverlap(prepared);
       });
       return request;
+    }
+    const sort = request.kind === 'sort-range' ? request.params.sortRange : undefined;
+    if (sort && this.bridge.sortScope) {
+      const scope = await this.bridge.sortScope(sort, pending);
+      request = { ...request, params: { ...request.params, sortRange: { ...sort, ...scope } } };
     }
     const before = await this.bridge.captureCells(recoverableAddress(request));
     const conditions = request.preconditions ?? [];

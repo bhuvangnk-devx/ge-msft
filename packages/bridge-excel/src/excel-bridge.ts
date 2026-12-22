@@ -11,7 +11,12 @@ import {
   type ActuationRequest as CellRequest,
   type CellSnapshot,
 } from '@ge/contracts';
-import { excelDocumentId, excelRecoveryStorage, snapshotRange } from './cell-snapshot.js';
+import {
+  addressSpan,
+  excelDocumentId,
+  excelRecoveryStorage,
+  snapshotRange,
+} from './cell-snapshot.js';
 import type {
   ActuationKind,
   ActuationRequest,
@@ -29,6 +34,7 @@ import { buildDocStateSnapshot, type DocStateSheet } from '@ge/content';
 import { EXCEL_CAPABILITIES } from './capabilities.js';
 import { isSet } from './capabilities-runtime.js';
 import {
+  columnLetters,
   commentIdFromRef,
   commentsToRefs,
   commentToContext,
@@ -105,6 +111,80 @@ export class ExcelBridge implements DocBridge {
       const range = resolveReadRange(ctx, selector);
       if (!range) throw new Error('The source range could not be resolved.');
       return snapshotRange(range, ctx, documentId);
+    });
+  }
+
+  /**
+   * Widen a sort to every column of the data around it (CIMB T14): a model often names a range that
+   * leaves out a column, and sorting it alone would split rows. Only columns widen; the named rows
+   * stay. The key stays the column the user named. When that cannot be guaranteed the range is
+   * returned as it is, and `applySortRange` refuses it (`partial_table`).
+   */
+  async sortScope(
+    sort: { range: string; key: string; hasHeaders: boolean },
+    pending: readonly string[],
+  ): Promise<{ range: string; key: string }> {
+    const same = { range: sort.range, key: sort.key };
+    if (!isSet('ExcelApi', '1.7')) return same;
+    return Excel.run(async (ctx) => {
+      const range = resolveReadRange(ctx, sort.range);
+      if (!range) return same;
+      const region = range.getSurroundingRegion();
+      range.load('address,isNullObject');
+      region.load('address');
+      await ctx.sync();
+      if (range.isNullObject || !isA1Address(range.address)) return same;
+      const { sheetName } = parseAddress(range.address);
+      const named = addressSpan(range.address);
+      const around = addressSpan(region.address);
+      let c1 = Math.min(named.c1, around.c1);
+      let c2 = Math.max(named.c2, around.c2);
+      const onSheetC1 = c1;
+      // Columns an earlier write of this batch will add are not on the sheet yet.
+      const planned = pending
+        .filter(
+          (address) => parseAddress(address).sheetName?.toLowerCase() === sheetName?.toLowerCase(),
+        )
+        .map(addressSpan)
+        .filter((span) => span.r1 <= named.r2 && span.r2 >= named.r1);
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const span of planned) {
+          if (span.c1 > c2 + 1 || span.c2 < c1 - 1 || (span.c1 >= c1 && span.c2 <= c2)) continue;
+          c1 = Math.min(c1, span.c1);
+          c2 = Math.max(c2, span.c2);
+          changed = true;
+        }
+      }
+      if (c1 === named.c1 && c2 === named.c2) return same;
+
+      const [first, last] = [columnLetters(c1 - 1), columnLetters(c2 - 1)];
+      const sheet = sheetName
+        ? ctx.workbook.worksheets.getItem(sheetName)
+        : ctx.workbook.worksheets.getActiveWorksheet();
+      const header = sheet.getRange(`${first}${named.r1}:${last}${named.r1}`);
+      header.load('values');
+      await ctx.sync();
+      const wide = header.values[0] ?? [];
+      const offset = named.c1 - c1;
+      const inNamed = sortKeyIndex(
+        sort.key,
+        wide.slice(offset, offset + named.c2 - named.c1 + 1),
+        columnLetters(named.c1 - 1),
+        sort.hasHeaders,
+      );
+      let key = sort.key;
+      if (inNamed !== undefined) {
+        const wanted = offset + inNamed;
+        const finds = (name: string): boolean =>
+          sortKeyIndex(name, wide, first, sort.hasHeaders) === wanted;
+        // A left-out column can carry the same header, and the first match wins: name the column by
+        // letter then, and when a planned column on the left has a header not known yet.
+        if (!finds(key) || c1 < onSheetC1) key = columnLetters(named.c1 - 1 + inNamed);
+        if (!finds(key)) return same;
+      }
+      const sheetPrefix = range.address.slice(0, range.address.lastIndexOf('!') + 1);
+      return { range: `${sheetPrefix}${first}${named.r1}:${last}${named.r2}`, key };
     });
   }
 
@@ -1009,6 +1089,7 @@ export class ExcelBridge implements DocBridge {
           );
       }
       // A range narrower than its table would split rows from their other columns (review M3).
+      // `sortScope` widened it before approval, so this catches data that appeared after preview.
       if (isSet('ExcelApi', '1.7')) {
         const region = range.getSurroundingRegion();
         region.load('columnCount,rowCount');

@@ -2365,14 +2365,18 @@ export class AssistSession {
       const preparationDag = analyseEffectDependencies(plan.planSlots.map((s) => s.effect.request));
       const failedPreparation = new Set<string>();
       const ready: typeof plan.planSlots = [];
+      // Ranges the batch writes before each slot: a sort must include a column added just above it.
+      const pending: string[] = [];
       for (const [i, slot] of plan.planSlots.entries()) {
         const prerequisiteFailed = preparationDag[i]!.dependsOn.some((id) =>
           failedPreparation.has(id),
         );
         try {
           if (prerequisiteFailed) throw new Error('A prerequisite could not be prepared.');
-          slot.effect.request = await this.recovery.prepare(slot.effect.request);
+          slot.effect.request = await this.recovery.prepare(slot.effect.request, pending);
           ready.push(slot);
+          const written = slot.effect.request.params.target?.range;
+          if (slot.effect.request.kind === 'write-cells' && written) pending.push(written);
         } catch (error) {
           failedPreparation.add(preparationDag[i]!.id);
           const result: ActuationResult = {

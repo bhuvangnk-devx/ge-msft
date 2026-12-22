@@ -33,6 +33,15 @@ export interface DocBridge {
 
   /** Bounded, address-pinned values/formulas for analysis, verification and recovery. */
   captureCells?(selector: string): Promise<CellSnapshot>;
+  /**
+   * The range and key a sort must use so that whole rows move together: `range` widened to every
+   * column of the data around it, with the same rows. `pending` holds ranges that earlier writes of
+   * the same batch will fill. Called before approval, so the user reviews the wider range.
+   */
+  sortScope?(
+    sort: { range: string; key: string; hasHeaders: boolean },
+    pending: readonly string[],
+  ): Promise<{ range: string; key: string }>;
   /** Host-document persistence. No credentials or model conversation is stored here. */
   recoveryStorage?: {
     load(owner: string): Promise<unknown>;

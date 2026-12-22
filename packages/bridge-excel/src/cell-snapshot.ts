@@ -133,7 +133,7 @@ async function storageKey(owner: string): Promise<string> {
   return `ge:recovery:${(await contentHash(owner)).slice(7, 31)}`;
 }
 
-function addressSpan(address: string): { r1: number; c1: number; r2: number; c2: number } {
+export function addressSpan(address: string): { r1: number; c1: number; r2: number; c2: number } {
   const match = /([A-Z]+)([0-9]+)(?::([A-Z]+)([0-9]+))?$/.exec(address.replace(/\$/g, ''));
   if (!match) throw new Error('Host returned an invalid formula range.');
   const col = (text: string): number =>
