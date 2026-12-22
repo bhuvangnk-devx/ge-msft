@@ -2317,16 +2317,17 @@ export class PanelController {
         const text = ended?.text ?? '';
         if (!failed && !owner.signal.aborted && landed === 0 && claimsDocumentChange(text))
           this.patchMessage(reply.id, () => ({ note: COMMAND_CHANGED_NOTHING }));
-        // Every write was refused because the shape has no text: the card names that cause (N1).
+        // Every write was refused for the same shape problem: the card names that cause (N1).
+        const reason = refusals[0]?.error?.reason;
         if (
           ended?.error &&
           !ended.blocked &&
           landed === 0 &&
           failureKind(ended.errorCode) === undefined &&
-          refusals.length > 0 &&
-          refusals.every((r) => r.error?.reason === 'no_text')
+          (reason === 'no_text' || reason === 'shape_not_found') &&
+          refusals.every((r) => r.error?.reason === reason)
         )
-          this.patchMessage(reply.id, () => ({ errorCode: 'no_text' }));
+          this.patchMessage(reply.id, () => ({ errorCode: reason }));
         // The user said no and the run has nothing else to say: confirm it, or the reply is empty
         // and disappears (CIMB T10).
         if (declined && !failed && !ended?.error && landed === 0 && !text.trim())

@@ -57,6 +57,10 @@ const STRINGS = {
         title: 'This shape has no text',
         body: 'Its font cannot change. Choose a shape that has text, then ask again.',
       },
+      shapeNotFound: {
+        title: 'This shape was not found',
+        body: 'Check the slide number, or describe the shape and the change in your own words.',
+      },
     },
     tryAgain: 'Try again',
     reportSent: (id: string) => `Reported to support · ${id}`,
@@ -140,6 +144,10 @@ const STRINGS = {
       noText: {
         title: 'Bentuk ini tidak memiliki teks',
         body: 'Font-nya tidak bisa diubah. Pilih bentuk yang berisi teks, lalu coba lagi.',
+      },
+      shapeNotFound: {
+        title: 'Bentuk ini tidak ditemukan',
+        body: 'Periksa nomor slide, atau jelaskan bentuk dan perubahannya dengan kata-kata Anda sendiri.',
       },
     },
     tryAgain: 'Coba lagi',

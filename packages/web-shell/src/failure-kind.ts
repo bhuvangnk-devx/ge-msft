@@ -19,7 +19,8 @@ export type FailureKind =
   | 'tooLarge'
   | 'noResponse'
   | 'notAccepted'
-  | 'noText';
+  | 'noText'
+  | 'shapeNotFound';
 
 /** The kind of failure behind an error code, or undefined when the code says nothing useful. */
 export function failureKind(code: string | undefined): FailureKind | undefined {
@@ -30,5 +31,6 @@ export function failureKind(code: string | undefined): FailureKind | undefined {
   if (NO_RESPONSE_CODES.has(code) || /^http_5\d\d$/.test(code)) return 'noResponse';
   if (code === 'http_400') return 'notAccepted';
   if (code === 'no_text') return 'noText';
+  if (code === 'shape_not_found') return 'shapeNotFound';
   return undefined;
 }
