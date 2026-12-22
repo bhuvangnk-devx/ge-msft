@@ -416,6 +416,11 @@ describe('Excel full-stack integration', () => {
 
   // CIMB T14 (client rows 10, 22, 35): the named range left out a column that belongs to the rows.
   const salesRows = () => sim!.snapshot().sheets[0]!.values.map((row) => [...row]);
+  // What the user reads on the collapsed approval card, not the request behind it.
+  const cardTargets = () =>
+    [...ui!.container.querySelectorAll('.effect-target-summary')]
+      .map((el) => el.textContent ?? '')
+      .join('\n');
   const byRevenueDesc = (rows: string[][]) => [
     rows[0],
     ...rows.slice(1).sort((x, y) => Number(y[2]) - Number(x[2])),
@@ -431,7 +436,7 @@ describe('Excel full-stack integration', () => {
     let card = '';
     const steps = await runBatch(
       `/sort-range range=${range} key=${key} order=descending`,
-      () => (card = JSON.stringify(ui!.controller.getState().pendingPlan)),
+      () => (card = cardTargets()),
     );
     expect(steps).not.toContain('partial_table');
     expect(card).toContain('Sales!A1:D7');
@@ -443,7 +448,7 @@ describe('Excel full-stack integration', () => {
     let card = '';
     const steps = await runBatch(
       'grid Sales!E1:E7 = "note\\nn1\\nn2\\nn3\\nn4\\nn5\\nn6"\n/sort-range range=Sales!A1:D7 key=revenue order=descending',
-      () => (card = JSON.stringify(ui!.controller.getState().pendingPlan)),
+      () => (card = cardTargets()),
     );
     expect(steps).not.toContain('partial_table');
     expect(card).toContain('Sales!A1:E7');
