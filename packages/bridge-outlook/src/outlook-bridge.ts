@@ -12,7 +12,7 @@ import type {
 import type { DocBridge } from '@ge/runtime';
 import type { HostEvent, Unsubscribe } from '@ge/triggers';
 import { buildDocStateSnapshot } from '@ge/content';
-import { OUTLOOK_CAPABILITIES } from './capabilities.js';
+import { OUTLOOK_CAPABILITIES, OUTLOOK_CAPABILITIES_NO_COMPOSE } from './capabilities.js';
 import {
   mailItemToContext,
   mailItemToDocStateBlocks,
@@ -44,9 +44,20 @@ import { composeEvent, receivedEvent } from './events.js';
 // auto-filled): live 2026-10-09 the model followed them with set-recipients/set-body and repeats.
 // At most 240 characters (the snapshot renderer clips a summary there); the sender comes first so a
 // request to someone else reads as a new email, not a reply (live 2026-10-09).
-const receivedNote = (from: string | undefined): string =>
-  `received message${plainAddress(from) ? ` from ${plainAddress(from)}` : ''}: reply = mail (a file: attach=); email to anyone else = compose. ` +
-  'Each opens a window the user reviews (no later edits): one completes it. set-* and add-attachment: drafts only';
+const receivedNote = (from: string | undefined, canCompose: boolean): string =>
+  `received message${plainAddress(from) ? ` from ${plainAddress(from)}` : ''}: ` +
+  (canCompose
+    ? 'reply = mail (a file: attach=); email to anyone else = compose. ' +
+      'Each opens a window the user reviews (no later edits): one completes it. '
+    : 'reply = mail (a file: attach=), opens a window the user reviews. ' +
+      'A new email cannot open here: write it in the answer. ') +
+  'set-* and add-attachment: drafts only';
+
+/** A mailbox that cannot open a new-email form (seen on Outlook for Windows, CIMB T7). */
+function lacksNewMessageForm(): boolean {
+  const mailbox = typeof Office === 'undefined' ? undefined : Office.context?.mailbox;
+  return !!mailbox && typeof mailbox.displayNewMessageForm !== 'function';
+}
 
 /** The sender only when it is a plain address: a quoted local part could carry `)` or `;`. */
 function plainAddress(from: string | undefined): string | undefined {
@@ -78,7 +89,7 @@ export class OutlookBridge implements DocBridge {
   private docStateVersion = 0;
 
   getCapabilities(): CapabilityManifest {
-    return OUTLOOK_CAPABILITIES;
+    return lacksNewMessageForm() ? OUTLOOK_CAPABILITIES_NO_COMPOSE : OUTLOOK_CAPABILITIES;
   }
 
   async listContext(): Promise<ContextRef[]> {
@@ -155,7 +166,10 @@ export class OutlookBridge implements DocBridge {
     // reply (live scenarios 2026-10-09).
     const item = Office.context.mailbox?.item;
     const entry = snapshot.inventory.find((e) => e.id === 'mail:item') ?? snapshot.inventory[0];
-    if (item && entry) entry.summary = draftView(item) ? DRAFT_NOTE : receivedNote(mail.from);
+    if (item && entry)
+      entry.summary = draftView(item)
+        ? DRAFT_NOTE
+        : receivedNote(mail.from, !lacksNewMessageForm());
     return snapshot;
   }
 
@@ -294,7 +308,20 @@ export class OutlookBridge implements DocBridge {
    */
   private async applyCompose(req: ActuationRequest): Promise<ActuationResult> {
     const mailbox = Office.context.mailbox;
-    if (!mailbox?.displayNewMessageForm) {
+    // Checked before anything opens, so this refusal is a certain non-write.
+    if (mailbox && lacksNewMessageForm()) {
+      return {
+        ok: false,
+        changeId: req.changeId,
+        kind: req.kind,
+        error: {
+          code: 'host_refused',
+          reason: 'unsupported_api',
+          message: 'This version of Outlook cannot open a new email from the add-in.',
+        },
+      };
+    }
+    if (!mailbox) {
       return {
         ok: false,
         changeId: req.changeId,

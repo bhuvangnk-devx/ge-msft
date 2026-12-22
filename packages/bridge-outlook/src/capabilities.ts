@@ -1,9 +1,8 @@
 import type { CapabilityManifest } from '@ge/contracts';
 
 /**
- * What Outlook can read and write. Static today; `OutlookBridge.getCapabilities` could narrow
- * it at runtime against `Office.context.requirements.isSetSupported('Mailbox', …)` so actions
- * unavailable on a thin platform (e.g. compose-only hosts) are never offered.
+ * What Outlook can read and write. `OutlookBridge.getCapabilities` offers
+ * {@link OUTLOOK_CAPABILITIES_NO_COMPOSE} instead on a host that cannot open a new-email form.
  */
 export const OUTLOOK_CAPABILITIES: CapabilityManifest = {
   surface: 'outlook',
@@ -75,4 +74,16 @@ export const OUTLOOK_CAPABILITIES: CapabilityManifest = {
       substitutes: ['create-mail'],
     },
   ],
+};
+
+/** The same manifest without `create-mail`, neither offered nor suggested as a substitute. */
+export const OUTLOOK_CAPABILITIES_NO_COMPOSE: CapabilityManifest = {
+  ...OUTLOOK_CAPABILITIES,
+  actuations: OUTLOOK_CAPABILITIES.actuations
+    .filter((a) => a.kind !== 'create-mail')
+    .map((a) =>
+      a.substitutes
+        ? { ...a, substitutes: a.substitutes.filter((kind) => kind !== 'create-mail') }
+        : a,
+    ),
 };

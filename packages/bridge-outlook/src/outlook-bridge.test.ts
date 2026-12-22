@@ -375,7 +375,7 @@ describe('OutlookBridge on a host that cannot open a new email', () => {
 
   it('tells the model to write the new email in the answer', async () => {
     active = installOutlook(readMail(), { noNewMessageForm: true });
-    const summary = (await new OutlookBridge().captureDocState()).inventory[0]?.summary ?? '';
+    const summary = (await new OutlookBridge().captureDocState())?.inventory?.[0]?.summary ?? '';
     expect(summary).toContain('reply = mail');
     expect(summary).not.toContain('= compose');
     expect(summary).toContain('in the answer');
