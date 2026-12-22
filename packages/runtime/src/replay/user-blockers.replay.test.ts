@@ -362,3 +362,68 @@ describe('address selectors match however the sheet name is quoted', () => {
     expect(matchesContextSelector(ref, 'Branch Performance!D3')).toBe(false);
   });
 });
+
+describe('a task that only keeps reading stops before the turn cap (CIMB T9)', () => {
+  // Client report row 2: "translate everything into bahasa…" ran 9 read-only turns, 38 reads and
+  // no write. Every turn read something else, so the repeat rules never applied.
+  const look = (n: number) => cmd(`help discover topic${n}`);
+  const looks = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => look(from + i));
+  const blockers = (events: Array<SseEvent | CommandLoopEvent>) =>
+    events.filter((e) => e.type === 'needs-user');
+
+  it('stops after eight different read-only turns in a row', async () => {
+    const { events, modelCalls, runs, thrown } = await run(
+      looks(1, 12),
+      new RefusingBridge(),
+      'Translate everything',
+    );
+    expect(thrown).toBeUndefined();
+    expect(modelCalls).toBe(8);
+    expect(blockers(events)).toEqual([
+      { type: 'needs-user', turn: 8, blocker: { cause: 'no_progress' } },
+    ]);
+    expect(runs.at(-1)?.status).toBe('needs-user');
+  });
+
+  it('asks the model to write or answer after the fifth read-only turn, once', async () => {
+    const { fetch } = scriptedFetch([...looks(1, 6), cmd('done "Here is the answer."')]);
+    const client = new StreamAssistClient(
+      { getAccessToken: () => Promise.resolve('t') },
+      { assistant: { project: 'p', location: 'eu', engine: 'e' }, identity: 'v.k@acme' },
+      fetch,
+    );
+    const session = new AssistSession(new RefusingBridge(), client, {
+      unit: { connectors: [], surfaceContext: { kind: 'excel' as const } },
+      context: { docState: false },
+    });
+    for await (const _ of session.runCommands('x', { approvePlan: () => true })) void _;
+    const bodies = (
+      fetch as unknown as { mock: { calls: Array<[unknown, RequestInit]> } }
+    ).mock.calls.map(([, init]) => String(init.body));
+    expect(bodies[4]).not.toContain('only read so far');
+    expect(bodies[5]).toContain('only read so far');
+  });
+
+  it('lets a long read that ends in a write finish', async () => {
+    const bridge = new RefusingBridge();
+    const { events } = await run(
+      [...looks(1, 7), cmd('set Sheet1!A1 1'), cmd('done')],
+      bridge,
+      'Translate everything',
+    );
+    expect(blockers(events)).toEqual([]);
+    expect(bridge.calls).toHaveLength(1);
+  });
+
+  it('starts the count again after a write', async () => {
+    const bridge = new RefusingBridge();
+    const { events } = await run(
+      [...looks(1, 4), cmd('set Sheet1!A1 1'), ...looks(5, 9), cmd('done')],
+      bridge,
+      'Fill the sheet',
+    );
+    expect(blockers(events)).toEqual([]);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+  });
+});
