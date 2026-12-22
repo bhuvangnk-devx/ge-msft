@@ -2552,6 +2552,8 @@ describe('ExcelBridge while a cell is being edited (T4)', () => {
     ['comment-reply', reply],
   ])('refuses %s before it writes', async (_kind, request) => {
     active = installExcel(seedWithComment());
+    // The fake makes an empty rule list on first access; make it now so only a real rule differs.
+    active.seed.conditionalFormats.set('Sales!C2:C4', []);
     const before = structuredClone(active.seed);
     cellEditMode = true;
     expect(await new ExcelBridge().actuate(request)).toMatchObject(refused);
@@ -2559,7 +2561,7 @@ describe('ExcelBridge while a cell is being edited (T4)', () => {
   });
 
   it.each([
-    ['write-cells', writeCells({ target: { range: 'Sales!C2' }, cells: [[999]] })],
+    ['write-cells', writeCells({ target: { range: 'Sales!C2' }, cells: [['999']] })],
     [
       'format-cells',
       formatCells({ target: { range: 'Sales!C2:C4' }, format: { numberFormat: '$#,##0.00' } }),
@@ -2574,7 +2576,8 @@ describe('ExcelBridge while a cell is being edited (T4)', () => {
 
   it('never calls a refused write sync safe: it may follow a landed write', async () => {
     active = installExcel(salesSeed());
-    cellEditModeFromSync = 3;
+    // add-comment reads the anchor (sync 1), then adds the comment (sync 2).
+    cellEditModeFromSync = 2;
     await expect(new ExcelBridge().actuate(comment)).rejects.toMatchObject({
       code: 'InvalidOperationInCellEditMode',
     });

@@ -468,7 +468,12 @@ export class ExcelBridge implements DocBridge {
   }
 
   async actuate(req: ActuationRequest): Promise<ActuationResult> {
-    return ExcelBridge.dispatcher.dispatch(this, req);
+    try {
+      return await ExcelBridge.dispatcher.dispatch(this, req);
+    } catch (error) {
+      if (error instanceof CellEditRefusal) return editModeRefusal(req);
+      throw error;
+    }
   }
 
   /**
@@ -632,7 +637,9 @@ export class ExcelBridge implements DocBridge {
       const range = sheet.getRange(rangeAddress);
       const refused = await protectedSheetRefusal(ctx, sheet, range, req, true);
       if (refused) return refused;
-      const before = await snapshotRange(range, ctx, await excelDocumentId());
+      const before = await beforeWrite(async () =>
+        snapshotRange(range, ctx, await excelDocumentId()),
+      );
       const pinned: CellRequest = {
         ...req,
         params: { ...req.params, target: { ...req.params.target, range: before.locator } },
@@ -657,7 +664,7 @@ export class ExcelBridge implements DocBridge {
         if (condition.locator === before.locator) continue;
         const source = resolveReadRange(ctx, condition.locator);
         if (!source) throw new Error('A source is no longer available.');
-        const current = await snapshotRange(source, ctx, before.documentId);
+        const current = await beforeWrite(() => snapshotRange(source, ctx, before.documentId));
         if (
           condition.surface !== 'excel' ||
           current.documentId !== condition.documentId ||
@@ -787,7 +794,7 @@ export class ExcelBridge implements DocBridge {
       // Size every area in one sync before writing, so one bad area cannot leave others half done.
       if (plan.numberFormat !== undefined) {
         for (const range of ranges) range.load('rowCount,columnCount');
-        await ctx.sync();
+        await beforeWrite(() => ctx.sync());
         // The number format is a per-cell grid built here; a whole-sheet area would exhaust memory.
         if (ranges.reduce((n, r) => n + r.rowCount * r.columnCount, 0) > MAX_FORMAT_GRID_CELLS)
           return {
@@ -901,7 +908,9 @@ export class ExcelBridge implements DocBridge {
       const range = sheet.getRange(rangeAddress);
       const refused = await protectedSheetRefusal(ctx, sheet, range, req, false);
       if (refused) return refused;
-      const before = await snapshotRange(range, ctx, await excelDocumentId());
+      const before = await beforeWrite(async () =>
+        snapshotRange(range, ctx, await excelDocumentId()),
+      );
       // Only the reviewed, captured range sorts: no pinned hash, no sort (review L5).
       const expected = req.preconditions?.find((p) => p.locator === before.locator);
       if (
@@ -922,7 +931,7 @@ export class ExcelBridge implements DocBridge {
       // Rows already in order: the sort is done without moving anything, so formulas cannot change.
       if (sortVerified(before.values, before.values, keyIndex, plan.ascending, plan.hasHeaders)) {
         range.load('address');
-        await ctx.sync();
+        await beforeWrite(() => ctx.sync());
         return {
           ok: true,
           changeId: req.changeId,
@@ -947,7 +956,7 @@ export class ExcelBridge implements DocBridge {
       );
       // The live sheet name, so a fixed range on ANOTHER sheet can be told apart from this one.
       if (hasFormulas) sheet.load('name');
-      if (hasFormulas) await ctx.sync();
+      if (hasFormulas) await beforeWrite(() => ctx.sync());
       if (
         hasFormulas &&
         !(
@@ -986,7 +995,7 @@ export class ExcelBridge implements DocBridge {
           r.load('formulas,hasSpill');
           return r;
         });
-        await ctx.sync();
+        await beforeWrite(() => ctx.sync());
         if (
           read.some(
             (r) =>
@@ -1003,7 +1012,7 @@ export class ExcelBridge implements DocBridge {
       if (isSet('ExcelApi', '1.7')) {
         const region = range.getSurroundingRegion();
         region.load('columnCount,rowCount');
-        await ctx.sync();
+        await beforeWrite(() => ctx.sync());
         const width = before.values[0]?.length ?? 0;
         if (region.columnCount > width)
           return fail(
@@ -1092,6 +1101,9 @@ export class ExcelBridge implements DocBridge {
         sheetName !== undefined
           ? ctx.workbook.worksheets.getItem(sheetName)
           : ctx.workbook.worksheets.getActiveWorksheet();
+      // Adding is the first call here, so ask Excel first whether it accepts calls at all.
+      sheet.load('name');
+      await beforeWrite(() => ctx.sync());
       // `tables.add(address, hasHeaders)` — pass the full (sheet-qualified) address so the table
       // lands on the intended sheet regardless of the active sheet.
       const table = sheet.tables.add(plan.address as string, plan.hasHeaders);
@@ -1180,6 +1192,9 @@ export class ExcelBridge implements DocBridge {
           : sheetName !== undefined && split.areas.length === 1
             ? ctx.workbook.worksheets.getItem(sheetName)
             : ctx.workbook.worksheets.getActiveWorksheet();
+      // Adding is the first call here, so ask Excel first whether it accepts calls at all.
+      sheet.load('name');
+      await beforeWrite(() => ctx.sync());
       // `charts.add(type, sourceData, seriesBy)`. The host enums are erased to strings at runtime;
       // the plan already mapped the agent enums → the `Excel.ChartType`/`ChartSeriesBy` strings.
       const chart =
@@ -1277,7 +1292,7 @@ export class ExcelBridge implements DocBridge {
       const cfs = range.conditionalFormats;
       const priorCount = cfs.getCount();
       range.load('address');
-      await ctx.sync();
+      await beforeWrite(() => ctx.sync());
       const ruleOrdinal = priorCount.value;
 
       const cf = cfs.add(rule.cfType as Excel.ConditionalFormatType);
@@ -1356,7 +1371,7 @@ export class ExcelBridge implements DocBridge {
       anchor.load('address');
       // Read the anchor cell's full address back before attaching: `comments.add` needs the
       // sheet-qualified address of a single cell.
-      await ctx.sync();
+      await beforeWrite(() => ctx.sync());
       ctx.workbook.comments.add(anchor.address, plan.text);
       await ctx.sync();
       return { ok: true, changeId: req.changeId, kind: req.kind, location: anchor.address };
@@ -1384,7 +1399,7 @@ export class ExcelBridge implements DocBridge {
       comments.load('items/id');
       // First sync is required: we must read back the comment ids to locate the target proxy
       // before the second (write) sync replies on it — a genuine read-then-write dependency.
-      await ctx.sync();
+      await beforeWrite(() => ctx.sync());
       const comment = comments.items.find((c) => String(c.id).trim() === commentId);
       if (!comment) {
         return {
@@ -1689,6 +1704,38 @@ async function addAreaChart(
   return chart;
 }
 
+/** Excel refused a read before any write was queued, because the user is typing in a cell. */
+class CellEditRefusal extends Error {}
+
+/**
+ * Run a read that comes BEFORE any write is queued. A cell being edited refuses every call, so a
+ * refusal here is a certain non-write the user can fix (press Enter or Esc). Never wrap a sync that
+ * carries a write or follows one: there the same error may follow a landed write (security review
+ * 2026-10-16).
+ */
+async function beforeWrite<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 'InvalidOperationInCellEditMode')
+      throw new CellEditRefusal('A cell is being edited in Excel.');
+    throw error;
+  }
+}
+
+function editModeRefusal(req: ActuationRequest): ActuationResult {
+  return {
+    ok: false,
+    changeId: req.changeId,
+    kind: req.kind,
+    error: {
+      code: 'host_refused',
+      reason: 'edit_mode',
+      message: 'A cell is being edited in Excel.',
+    },
+  };
+}
+
 /**
  * A protected sheet refuses the write, so say so before trying: a certain non-write the user can
  * fix (Review → Unprotect Sheet). Values may still go into cells the owner unlocked; formatting
@@ -1705,25 +1752,7 @@ async function protectedSheetRefusal(
   sheet.protection.load('protected');
   range.load('address');
   if (unlockedCellsAllowed) range.format.protection.load('locked');
-  try {
-    await ctx.sync();
-  } catch (error) {
-    // Still only reads here: a cell being edited refuses every call, so this is a certain
-    // non-write the user can fix (press Enter or Esc). After a write is queued the same error is
-    // never mapped: it may follow a landed write (security review 2026-10-16).
-    if ((error as { code?: unknown } | null)?.code !== 'InvalidOperationInCellEditMode')
-      throw error;
-    return {
-      ok: false,
-      changeId: req.changeId,
-      kind: req.kind,
-      error: {
-        code: 'host_refused',
-        reason: 'edit_mode',
-        message: 'A cell is being edited in Excel.',
-      },
-    };
-  }
+  await beforeWrite(() => ctx.sync());
   if (!sheet.protection.protected) return undefined;
   // `locked` is null when the range mixes locked and unlocked cells: treat that as locked.
   if (unlockedCellsAllowed && range.format.protection.locked === false) return undefined;
