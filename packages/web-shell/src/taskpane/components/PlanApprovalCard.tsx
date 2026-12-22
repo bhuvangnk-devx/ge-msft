@@ -14,6 +14,9 @@ export interface PlanApprovalCardProps {
 
 /** The target label for an effect — the dry-run's resolved target, else the request's target. */
 function effectTarget(effect: PlanEffect): string | undefined {
+  // A sort can widen to its whole table while it is prepared; show the range that will be sorted.
+  if (effect.request.kind === 'sort-range' && effect.request.params.sortRange)
+    return effect.request.params.sortRange.range;
   if (effect.dryRun?.target) return effect.dryRun.target;
   const t = effect.request.params.target;
   return t?.range ?? t?.matchText ?? t?.commentId ?? undefined;
