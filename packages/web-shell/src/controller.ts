@@ -1451,6 +1451,7 @@ export class PanelController {
     }
 
     this.logRoute('direct');
+    this.noteLanguage(displayText ?? p);
     const userMsg: ChatMessage = { id: this.id('u'), role: 'user', text: displayText ?? p };
     const reply: ChatMessage = { id: this.id('a'), role: 'assistant', text: '', streaming: true };
     const owner = this.beginExecution({
@@ -2249,6 +2250,8 @@ export class PanelController {
     const sources: SourceRef[] = [];
     let landed = 0;
     let failed = false;
+    let declined = false;
+    const approvals = this.commandApprovals(owner.signal);
     const requests = new Map<string, ActuationRequest>();
     const changes: ResultChange[] = [];
     const tracked = this.tracking;
@@ -2261,7 +2264,12 @@ export class PanelController {
       for await (const event of run({
         ...overrides,
         signal: owner.signal,
-        ...this.commandApprovals(owner.signal),
+        ...approvals,
+        approvePlan: async (effects) => {
+          const approved = (await approvals.approvePlan?.(effects)) ?? false;
+          declined = !approved && !owner.signal.aborted;
+          return approved;
+        },
       })) {
         if (this.inflight !== owner) break;
         if (event.type === 'plan-preview')
@@ -2302,9 +2310,16 @@ export class PanelController {
         // The answer says it changed the document, but no write landed: say so under it, as chat
         // replies already do (security review 2026-10-12; live: "Successfully inserted the final
         // slide" with nothing added).
-        const text = this.state.messages.find((m) => m.id === reply.id)?.text ?? '';
+        const ended = this.state.messages.find((m) => m.id === reply.id);
+        const text = ended?.text ?? '';
         if (!failed && !owner.signal.aborted && landed === 0 && claimsDocumentChange(text))
           this.patchMessage(reply.id, () => ({ note: COMMAND_CHANGED_NOTHING }));
+        // The user said no and the run has nothing else to say: confirm it, or the reply is empty
+        // and disappears (CIMB T10).
+        if (declined && !failed && !ended?.error && landed === 0 && !text.trim())
+          this.patchMessage(reply.id, () => ({
+            text: uiStrings(this.state.language ?? 'en').noChangeMade,
+          }));
         if (changes.length) this.patchMessage(reply.id, () => ({ changes }));
         // The task ended in this pane (done, failed or cancelled): nothing is left to resume.
         if (tracked) this.resumeStore?.clear();
