@@ -742,6 +742,30 @@ export class PowerPointBridge implements DocBridge {
             },
           };
         }
+        // A picture, chart, table or line has no text frame: reading its font fails the whole batch,
+        // so refuse before the fill or outline is queued.
+        if (format.font !== undefined) {
+          shape.load('type');
+          await ctx.sync();
+          const holdsText =
+            TEXT_SHAPE_TYPES.has(shape.type) &&
+            (await withoutNonTextPlaceholders(ctx, [shape])).length > 0;
+          if (!holdsText) {
+            return {
+              ok: false,
+              changeId: req.changeId,
+              kind: req.kind,
+              degraded: true,
+              error: {
+                code: 'target_conflict',
+                message:
+                  'This shape has no text, so its font cannot change. Leave font out for this shape, or choose a shape that holds text.',
+                reason: 'no_text',
+              },
+            };
+          }
+        }
+
         // Capture each prior value just before overwriting it so the recorded inverse holds only
         // what THIS change mutated (restore-shape-format prior keys mirror the params fields).
         const prior: Record<string, string> = {};
