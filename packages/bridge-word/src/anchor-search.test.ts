@@ -198,3 +198,44 @@ describe('replace-selection when the selection is lost before the write (T15)', 
     expect(result).toMatchObject({ ok: false, error: { code: 'no_selection' } });
   });
 });
+
+describe('find-replace finds text that differs only by spacing (T17)', () => {
+  const findReplace = (find: string, replace: string, matchWholeWord = false) =>
+    new OfficeWordHost().findReplace(find, replace, { matchCase: false, matchWholeWord });
+
+  it('replaces text the document writes with a double space', async () => {
+    const doc = setup(['Judul', 'Dikirim  setiap bulan. Lanjut.']);
+    expect(await findReplace('Dikirim setiap bulan.', 'Dikirim bulanan.')).toEqual({
+      status: 'applied',
+      replacedCount: 1,
+    });
+    expect(doc.text).toBe('Judul\rDikirim bulanan. Lanjut.');
+  });
+
+  it('replaces text with a manual line break in it', async () => {
+    const doc = setup(['Baris satu\u000bbaris dua. Akhir.']);
+    expect((await findReplace('Baris satu baris dua.', 'Satu baris.')).status).toBe('applied');
+    expect(doc.text).toBe('Satu baris. Akhir.');
+  });
+
+  it('replaces a whole-word match, but never part of a longer word', async () => {
+    const doc = setup(['Biaya  naik.']);
+    expect((await findReplace('biaya naik', 'Biaya turun', true)).status).toBe('applied');
+    expect(doc.text).toBe('Biaya turun.');
+    const longer = setup(['Biaya  naiknya.']);
+    expect((await findReplace('biaya naik', 'X', true)).status).toBe('none');
+    expect(longer.text).toBe('Biaya  naiknya.');
+  });
+
+  it('never guesses between two places that match only by spacing', async () => {
+    const doc = setup(['Dua  spasi.', 'Dua  spasi.']);
+    expect((await findReplace('Dua spasi.', 'X')).status).toBe('none');
+    expect(doc.text).toBe('Dua  spasi.\rDua  spasi.');
+  });
+
+  it('still replaces every exact match', async () => {
+    const doc = setup(['Bank A dan Bank A.']);
+    expect(await findReplace('Bank A', 'Bank B')).toEqual({ status: 'applied', replacedCount: 2 });
+    expect(doc.text).toBe('Bank B dan Bank B.');
+  });
+});
